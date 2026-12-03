@@ -1,0 +1,97 @@
+export type SessionMode = 'retro' | 'radar';
+
+export type RetroStep = 'comments' | 'group' | 'vote' | 'discuss' | 'close';
+
+export const RETRO_STEPS: { id: RetroStep; label: string }[] = [
+  { id: 'comments', label: 'Comments' },
+  { id: 'group', label: 'Group' },
+  { id: 'vote', label: 'Vote' },
+  { id: 'discuss', label: 'Action Plan' },
+  { id: 'close', label: 'Close' },
+];
+
+export type ColumnColor = 'emerald' | 'rose' | 'amber' | 'sky' | 'violet' | 'slate';
+
+export interface ColumnDef {
+  id: string;
+  title: string;
+  prompt: string;
+  color: ColumnColor;
+}
+
+export interface RetroCard {
+  id: string;
+  columnId: string;
+  groupId: string | null;
+  authorId: string;
+  authorName: string;
+  content: string;
+  createdAt: number;
+}
+
+export interface CardGroup {
+  id: string;
+  columnId: string;
+  title: string;
+  topic: string;
+}
+
+export interface ActionItem {
+  id: string;
+  title: string;
+  assigneeName: string;
+  done: boolean;
+  createdAt: number;
+}
+
+export interface RadarAxis {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface RoomConfig {
+  maxVotes: number;
+  blurOthers: boolean;
+  timerEndsAt: number | null;
+  timerPausedMs: number | null;
+  spotlightId: string | null;
+}
+
+export interface Participant {
+  clientId: number;
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface RoomSnapshot {
+  initialized: boolean;
+  title: string;
+  mode: SessionMode;
+  step: RetroStep;
+  facilitatorId: string;
+  config: RoomConfig;
+  columns: ColumnDef[];
+  cards: RetroCard[];
+  groups: CardGroup[];
+  votes: Record<string, number>; // `${voterId}:${targetId}` -> count
+  actions: ActionItem[];
+  roti: Record<string, number>; // participantId -> 1..5
+  radarAxes: RadarAxis[];
+  radarScores: Record<string, Record<string, number>>; // participantId -> { axisId -> 1..5 }
+}
+
+export interface RetroTemplate {
+  id: string;
+  name: string;
+  description: string;
+  columns: Omit<ColumnDef, 'id'>[];
+}
+
+export interface RadarTemplate {
+  id: string;
+  name: string;
+  description: string;
+  axes: Omit<RadarAxis, 'id'>[];
+}

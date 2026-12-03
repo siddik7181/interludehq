@@ -1,0 +1,541 @@
+import * as Y from 'yjs';
+import type {
+  ActionItem,
+  CardGroup,
+  ColumnDef,
+  RadarAxis,
+  RetroCard,
+  RetroStep,
+  RoomConfig,
+  RoomSnapshot,
+  SessionMode,
+} from './types';
+
+function makeId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 9);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
+}
+
+const DEFAULT_CONFIG: RoomConfig = {
+  maxVotes: 5,
+  blurOthers: false,
+  timerEndsAt: null,
+  timerPausedMs: null,
+  spotlightId: null,
+};
+
+export function initRetroDoc(
+  doc: Y.Doc,
+  params: {
+    title: string;
+    columns: Omit<ColumnDef, 'id'>[];
+    facilitatorId: string;
+    maxVotes?: number;
+  },
+): void {
+  doc.transact(() => {
+    const meta = doc.getMap<unknown>('meta');
+    meta.set('initialized', true);
+    meta.set('title', params.title.trim() || 'Sprint Retrospective');
+    meta.set('mode', 'retro' satisfies SessionMode);
+    meta.set('step', 'comments' satisfies RetroStep);
+    meta.set('facilitatorId', params.facilitatorId);
+    meta.set('config', {
+      ...DEFAULT_CONFIG,
+      maxVotes: params.maxVotes ?? DEFAULT_CONFIG.maxVotes,
+    } satisfies RoomConfig);
+
+    const cols = doc.getArray<ColumnDef>('columns');
+    cols.delete(0, cols.length);
+    cols.push(
+      params.columns.map((c, idx) => ({
+        id: `col_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        title: c.title,
+        prompt: c.prompt,
+        color: c.color,
+      })),
+    );
+  });
+}
+
+export function initRadarDoc(
+  doc: Y.Doc,
+  params: {
+    title: string;
+    axes: Omit<RadarAxis, 'id'>[];
+    facilitatorId: string;
+  },
+): void {
+  doc.transact(() => {
+    const meta = doc.getMap<unknown>('meta');
+    meta.set('initialized', true);
+    meta.set('title', params.title.trim() || 'Team Health Radar');
+    meta.set('mode', 'radar' satisfies SessionMode);
+    meta.set('step', 'comments' satisfies RetroStep);
+    meta.set('facilitatorId', params.facilitatorId);
+    meta.set('config', { ...DEFAULT_CONFIG } satisfies RoomConfig);
+
+    const axes = doc.getArray<RadarAxis>('radarAxes');
+    axes.delete(0, axes.length);
+    axes.push(
+      params.axes.map((a, idx) => ({
+        id: `axis_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        label: a.label,
+        description: a.description,
+      })),
+    );
+  });
+}
+
+export function readSnapshot(doc: Y.Doc): RoomSnapshot {
+  const meta = doc.getMap<unknown>('meta');
+  const rawConfig = (meta.get('config') as Partial<RoomConfig> | undefined) ?? {};
+
+  const cardsMap = doc.getMap<RetroCard>('cards');
+  const cards: RetroCard[] = [];
+  cardsMap.forEach((v) => cards.push(v));
+  cards.sort((a, b) => a.createdAt - b.createdAt);
+
+  const groupsMap = doc.getMap<CardGroup>('groups');
+  const groups: CardGroup[] = [];
+  groupsMap.forEach((v) => groups.push(v));
+
+  const votesMap = doc.getMap<number>('votes');
+  const votes: Record<string, number> = {};
+  votesMap.forEach((v, k) => {
+    if (v > 0) votes[k] = v;
+  });
+
+  const actionsMap = doc.getMap<ActionItem>('actions');
+  const actions: ActionItem[] = [];
+  actionsMap.forEach((v) => actions.push(v));
+  actions.sort((a, b) => a.createdAt - b.createdAt);
+
+  const rotiMap = doc.getMap<number>('roti');
+  const roti: Record<string, number> = {};
+  rotiMap.forEach((v, k) => {
+    roti[k] = v;
+  });
+
+  const radarScoresMap = doc.getMap<Record<string, number>>('radarScores');
+  const radarScores: Record<string, Record<string, number>> = {};
+  radarScoresMap.forEach((v, k) => {
+    radarScores[k] = { ...v };
+  });
+
+  return {
+    initialized: Boolean(meta.get('initialized')),
+    title: (meta.get('title') as string) || 'Untitled Session',
+    mode: ((meta.get('mode') as SessionMode) || 'retro'),
+    step: ((meta.get('step') as RetroStep) || 'comments'),
+    facilitatorId: (meta.get('facilitatorId') as string) || '',
+    config: { ...DEFAULT_CONFIG, ...rawConfig },
+    columns: doc.getArray<ColumnDef>('columns').toArray(),
+    cards,
+    groups,
+    votes,
+    actions,
+    roti,
+    radarAxes: doc.getArray<RadarAxis>('radarAxes').toArray(),
+    radarScores,
+  };
+}
+
+export function setStep(doc: Y.Doc, step: RetroStep): void {
+  doc.getMap<unknown>('meta').set('step', step);
+}
+
+export function setFacilitator(doc: Y.Doc, facilitatorId: string): void {
+  doc.getMap<unknown>('meta').set('facilitatorId', facilitatorId);
+}
+
+export function updateConfig(doc: Y.Doc, patch: Partial<RoomConfig>): void {
+  const meta = doc.getMap<unknown>('meta');
+  const current = (meta.get('config') as Partial<RoomConfig> | undefined) ?? {};
+  meta.set('config', { ...DEFAULT_CONFIG, ...current, ...patch });
+}
+
+export function startTimer(doc: Y.Doc, durationMs: number): void {
+  updateConfig(doc, {
+    timerEndsAt: Date.now() + durationMs,
+    timerPausedMs: null,
+  });
+}
+
+export function pauseTimer(doc: Y.Doc): void {
+  const snap = readSnapshot(doc);
+  if (!snap.config.timerEndsAt) return;
+  const remaining = Math.max(0, snap.config.timerEndsAt - Date.now());
+  updateConfig(doc, { timerEndsAt: null, timerPausedMs: remaining });
+}
+
+export function resumeTimer(doc: Y.Doc): void {
+  const snap = readSnapshot(doc);
+  if (!snap.config.timerPausedMs) return;
+  updateConfig(doc, {
+    timerEndsAt: Date.now() + snap.config.timerPausedMs,
+    timerPausedMs: null,
+  });
+}
+
+export function addTimerMinute(doc: Y.Doc): void {
+  const snap = readSnapshot(doc);
+  if (snap.config.timerEndsAt) {
+    const base = Math.max(Date.now(), snap.config.timerEndsAt);
+    updateConfig(doc, { timerEndsAt: base + 60_000 });
+  } else if (snap.config.timerPausedMs !== null) {
+    updateConfig(doc, { timerPausedMs: snap.config.timerPausedMs + 60_000 });
+  } else {
+    startTimer(doc, 60_000);
+  }
+}
+
+export function resetTimer(doc: Y.Doc): void {
+  updateConfig(doc, { timerEndsAt: null, timerPausedMs: null });
+}
+
+export function addCard(
+  doc: Y.Doc,
+  params: { columnId: string; authorId: string; authorName: string; content: string },
+): string {
+  const text = params.content.trim();
+  if (!text) return '';
+  const id = makeId('card');
+  const card: RetroCard = {
+    id,
+    columnId: params.columnId,
+    groupId: null,
+    authorId: params.authorId,
+    authorName: params.authorName,
+    content: text,
+    createdAt: Date.now(),
+  };
+  doc.getMap<RetroCard>('cards').set(id, card);
+  return id;
+}
+
+export function updateCard(doc: Y.Doc, cardId: string, content: string): void {
+  const cards = doc.getMap<RetroCard>('cards');
+  const existing = cards.get(cardId);
+  const text = content.trim();
+  if (!existing || !text) return;
+  cards.set(cardId, { ...existing, content: text });
+}
+
+export function deleteCard(doc: Y.Doc, cardId: string): void {
+  doc.transact(() => {
+    const cards = doc.getMap<RetroCard>('cards');
+    const existing = cards.get(cardId);
+    cards.delete(cardId);
+    if (existing?.groupId) {
+      cleanupEmptyOrSingletonGroup(doc, existing.groupId);
+    }
+  });
+}
+
+function cleanupEmptyOrSingletonGroup(doc: Y.Doc, groupId: string): void {
+  const cards = doc.getMap<RetroCard>('cards');
+  const members: RetroCard[] = [];
+  cards.forEach((c) => {
+    if (c.groupId === groupId) members.push(c);
+  });
+  if (members.length <= 1) {
+    for (const m of members) {
+      cards.set(m.id, { ...m, groupId: null });
+    }
+    doc.getMap<CardGroup>('groups').delete(groupId);
+  }
+}
+
+export function mergeCardsIntoGroup(
+  doc: Y.Doc,
+  sourceCardId: string,
+  targetCardId: string,
+): string | null {
+  if (sourceCardId === targetCardId) return null;
+  let resultGroupId: string | null = null;
+  doc.transact(() => {
+    const cards = doc.getMap<RetroCard>('cards');
+    const groups = doc.getMap<CardGroup>('groups');
+    const source = cards.get(sourceCardId);
+    const target = cards.get(targetCardId);
+    if (!source || !target) return;
+
+    const oldSourceGroup = source.groupId;
+    if (target.groupId) {
+      resultGroupId = target.groupId;
+      cards.set(source.id, { ...source, columnId: target.columnId, groupId: target.groupId });
+    } else {
+      const groupId = makeId('grp');
+      resultGroupId = groupId;
+      groups.set(groupId, {
+        id: groupId,
+        columnId: target.columnId,
+        title: 'Grouped theme',
+        topic: '',
+      });
+      cards.set(target.id, { ...target, groupId });
+      cards.set(source.id, { ...source, columnId: target.columnId, groupId });
+    }
+
+    if (oldSourceGroup && oldSourceGroup !== resultGroupId) {
+      cleanupEmptyOrSingletonGroup(doc, oldSourceGroup);
+    }
+  });
+  return resultGroupId;
+}
+
+export function addCardToGroup(doc: Y.Doc, cardId: string, groupId: string): void {
+  doc.transact(() => {
+    const cards = doc.getMap<RetroCard>('cards');
+    const groups = doc.getMap<CardGroup>('groups');
+    const card = cards.get(cardId);
+    const group = groups.get(groupId);
+    if (!card || !group || card.groupId === groupId) return;
+
+    const oldGroup = card.groupId;
+    cards.set(card.id, { ...card, columnId: group.columnId, groupId });
+    if (oldGroup) {
+      cleanupEmptyOrSingletonGroup(doc, oldGroup);
+    }
+  });
+}
+
+export function ungroupCard(doc: Y.Doc, cardId: string): void {
+  doc.transact(() => {
+    const cards = doc.getMap<RetroCard>('cards');
+    const card = cards.get(cardId);
+    if (!card || !card.groupId) return;
+    const oldGroup = card.groupId;
+    cards.set(card.id, { ...card, groupId: null });
+    cleanupEmptyOrSingletonGroup(doc, oldGroup);
+  });
+}
+
+export function renameGroup(
+  doc: Y.Doc,
+  groupId: string,
+  patch: { title?: string; topic?: string },
+): void {
+  const groups = doc.getMap<CardGroup>('groups');
+  const existing = groups.get(groupId);
+  if (!existing) return;
+  groups.set(groupId, {
+    ...existing,
+    title: patch.title !== undefined ? patch.title : existing.title,
+    topic: patch.topic !== undefined ? patch.topic : existing.topic,
+  });
+}
+
+export function getVoterUsedVotes(votes: Record<string, number>, voterId: string): number {
+  const prefix = `${voterId}:`;
+  let total = 0;
+  for (const [k, count] of Object.entries(votes)) {
+    if (k.startsWith(prefix)) total += count;
+  }
+  return total;
+}
+
+export function getTargetVotes(votes: Record<string, number>, targetId: string): number {
+  const suffix = `:${targetId}`;
+  let total = 0;
+  for (const [k, count] of Object.entries(votes)) {
+    if (k.endsWith(suffix)) total += count;
+  }
+  return total;
+}
+
+export function castVote(doc: Y.Doc, voterId: string, targetId: string): boolean {
+  const snap = readSnapshot(doc);
+  const used = getVoterUsedVotes(snap.votes, voterId);
+  if (used >= snap.config.maxVotes) return false;
+
+  const votesMap = doc.getMap<number>('votes');
+  const key = `${voterId}:${targetId}`;
+  votesMap.set(key, (votesMap.get(key) ?? 0) + 1);
+  return true;
+}
+
+export function removeVote(doc: Y.Doc, voterId: string, targetId: string): void {
+  const votesMap = doc.getMap<number>('votes');
+  const key = `${voterId}:${targetId}`;
+  const current = votesMap.get(key) ?? 0;
+  if (current <= 1) {
+    votesMap.delete(key);
+  } else {
+    votesMap.set(key, current - 1);
+  }
+}
+
+export function addActionItem(doc: Y.Doc, title: string, assigneeName: string): string {
+  const text = title.trim();
+  if (!text) return '';
+  const id = makeId('act');
+  doc.getMap<ActionItem>('actions').set(id, {
+    id,
+    title: text,
+    assigneeName: assigneeName.trim(),
+    done: false,
+    createdAt: Date.now(),
+  });
+  return id;
+}
+
+export function toggleActionItem(doc: Y.Doc, actionId: string): void {
+  const actions = doc.getMap<ActionItem>('actions');
+  const existing = actions.get(actionId);
+  if (!existing) return;
+  actions.set(actionId, { ...existing, done: !existing.done });
+}
+
+export function updateActionItem(
+  doc: Y.Doc,
+  actionId: string,
+  patch: Partial<Pick<ActionItem, 'title' | 'assigneeName'>>,
+): void {
+  const actions = doc.getMap<ActionItem>('actions');
+  const existing = actions.get(actionId);
+  if (!existing) return;
+  actions.set(actionId, { ...existing, ...patch });
+}
+
+export function deleteActionItem(doc: Y.Doc, actionId: string): void {
+  doc.getMap<ActionItem>('actions').delete(actionId);
+}
+
+export function setRotiScore(doc: Y.Doc, participantId: string, score: number): void {
+  const clamped = Math.max(1, Math.min(5, Math.round(score)));
+  doc.getMap<number>('roti').set(participantId, clamped);
+}
+
+export function computeRotiSummary(roti: Record<string, number>): {
+  count: number;
+  average: number;
+  distribution: Record<number, number>;
+} {
+  const distribution: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const scores = Object.values(roti);
+  if (scores.length === 0) {
+    return { count: 0, average: 0, distribution };
+  }
+  let sum = 0;
+  for (const s of scores) {
+    const clamped = Math.max(1, Math.min(5, Math.round(s)));
+    distribution[clamped] += 1;
+    sum += clamped;
+  }
+  return {
+    count: scores.length,
+    average: Number((sum / scores.length).toFixed(2)),
+    distribution,
+  };
+}
+
+export function setRadarAxes(doc: Y.Doc, axes: Omit<RadarAxis, 'id'>[]): void {
+  doc.transact(() => {
+    const arr = doc.getArray<RadarAxis>('radarAxes');
+    arr.delete(0, arr.length);
+    arr.push(
+      axes.map((a, idx) => ({
+        id: `axis_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        label: a.label.trim() || `Axis ${idx + 1}`,
+        description: a.description.trim(),
+      })),
+    );
+  });
+}
+
+export function setRadarScore(
+  doc: Y.Doc,
+  participantId: string,
+  axisId: string,
+  score: number,
+): void {
+  const clamped = Math.max(1, Math.min(5, Math.round(score)));
+  const map = doc.getMap<Record<string, number>>('radarScores');
+  const existing = map.get(participantId) ?? {};
+  map.set(participantId, { ...existing, [axisId]: clamped });
+}
+
+export interface RadarAxisStat {
+  axis: RadarAxis;
+  average: number;
+  min: number;
+  max: number;
+  count: number;
+}
+
+export function computeRadarSummary(
+  axes: RadarAxis[],
+  radarScores: Record<string, Record<string, number>>,
+): RadarAxisStat[] {
+  const participants = Object.values(radarScores);
+  return axes.map((axis) => {
+    const vals: number[] = [];
+    for (const p of participants) {
+      const v = p[axis.id];
+      if (typeof v === 'number' && v >= 1 && v <= 5) vals.push(v);
+    }
+    if (vals.length === 0) {
+      return { axis, average: 0, min: 0, max: 0, count: 0 };
+    }
+    const sum = vals.reduce((a, b) => a + b, 0);
+    return {
+      axis,
+      average: Number((sum / vals.length).toFixed(2)),
+      min: Math.min(...vals),
+      max: Math.max(...vals),
+      count: vals.length,
+    };
+  });
+}
+
+export interface DiscussionItem {
+  id: string;
+  kind: 'group' | 'card';
+  columnId: string;
+  title: string;
+  topic: string;
+  cards: RetroCard[];
+  votes: number;
+}
+
+export function getSortedDiscussionItems(snapshot: RoomSnapshot): DiscussionItem[] {
+  const items: DiscussionItem[] = [];
+  const cardsByGroup = new Map<string, RetroCard[]>();
+
+  for (const card of snapshot.cards) {
+    if (card.groupId) {
+      const list = cardsByGroup.get(card.groupId) ?? [];
+      list.push(card);
+      cardsByGroup.set(card.groupId, list);
+    } else {
+      items.push({
+        id: card.id,
+        kind: 'card',
+        columnId: card.columnId,
+        title: card.content,
+        topic: '',
+        cards: [card],
+        votes: getTargetVotes(snapshot.votes, card.id),
+      });
+    }
+  }
+
+  for (const grp of snapshot.groups) {
+    const members = cardsByGroup.get(grp.id) ?? [];
+    if (members.length === 0) continue;
+    items.push({
+      id: grp.id,
+      kind: 'group',
+      columnId: grp.columnId,
+      title: grp.title || 'Grouped theme',
+      topic: grp.topic,
+      cards: members,
+      votes: getTargetVotes(snapshot.votes, grp.id),
+    });
+  }
+
+  items.sort((a, b) => b.votes - a.votes);
+  return items;
+}

@@ -1,0 +1,17 @@
+{
+  "name": "openretro",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/web",
+    "apps/relay"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n web,relay -c cyan,yellow \"npm run dev -w apps/web\" \"npm run dev -w apps/relay\"",
+    "build": "npm run build -w apps/web && npm run build -w apps/relay",
+    "test": "npm run test -w apps/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
