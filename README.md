@@ -3,14 +3,18 @@
 **Open-source, 100% human, live synchronous retrospectives & Team Radars.**  
 No accounts. No AI. No paywalls. No database. Runs at **$0/month** on Cloudflare's Free Tier and works through strict corporate VPNs and firewalls.
 
+**Live App:** [https://siddik7181.github.io/retro/](https://siddik7181.github.io/retro/)
+
 ## Features
 
-- **5-Step Guided Retrospective**:
-  1. **Comments** — add cards under customizable columns, optional blur-others privacy toggle while writing.
-  2. **Group** — drag-and-drop cards onto each other to merge into themes (`@dnd-kit`), rename themes, or ungroup.
-  3. **Vote** — configurable vote limit per participant, live remaining-vote counter, auto-ranked by votes.
-  4. **Action Plan** — Spotlight mode to discuss top-voted items one by one, plus live Action Items with owners.
-  5. **Close** — live ROTI (Return on Time Invested, 1–5) voting with real-time average and distribution, plus one-click exports.
+- **6-Step Guided Retrospective**:
+  1. **Icebreaker** — pick a teammate (randomly or by clicking) and ask them one of 2,500+ personal warm-up questions to kick things off.
+  2. **Comments** — add cards under customizable columns, optional blur-others privacy toggle while writing.
+  3. **Group** — drag-and-drop cards onto each other to merge into themes (`@dnd-kit`), rename themes, or ungroup.
+  4. **Vote** — configurable vote limit per participant, live remaining-vote counter, auto-ranked by votes.
+  5. **Action Plan** — Spotlight mode to discuss top-voted items one by one, plus live Action Items with owners.
+  6. **Close** — live ROTI (Return on Time Invested, 1–5) voting with real-time average and distribution, plus one-click exports.
+- **Light, Dark & System Theme** — defaults to your OS appearance with instant theme switching.
 - **Team Radar (Health Check)** — live 1–5 spider/radar chart across customizable axes (e.g. Squad Health Check or Scrum Team Radar), showing team averages and min/max alignment spread.
 - **Built-in Templates** — Mad/Sad/Glad, Start/Stop/Continue, 4Ls, Sailboat, DAKI, Starfish, plus custom columns.
 - **Facilitator Controls** — synced countdown timer, step progression, facilitator handoff, participant presence avatars (real display names, no anonymous mode).
