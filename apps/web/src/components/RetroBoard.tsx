@@ -745,7 +745,7 @@ export function RetroBoard({
       </div>
 
       {/* Columns */}
-      <div className={`grid gap-4 ${gridColsClass}`}>
+      <div className={`grid items-start gap-4 ${gridColsClass}`}>
         {snapshot.columns.map((col) => {
           const style = COL_STYLES[col.color] ?? COL_STYLES.slate;
           const colCards = snapshot.cards.filter((c) => c.columnId === col.id);
