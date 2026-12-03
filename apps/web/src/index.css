@@ -1,12 +1,62 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --color-canvas: #fbfbfa;
+  --color-surface: #ffffff;
+  --color-subtle: #f5f4f1;
+  --color-hairline: #e9e7e2;
+  --color-ink: #1c1b18;
+  --color-ink-muted: #6b6964;
+  --color-ink-subtle: #9a9891;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+.shadow-card {
+  box-shadow:
+    0 1px 1px rgba(28, 27, 24, 0.03),
+    0 2px 6px rgba(28, 27, 24, 0.04);
+}
+
+.shadow-float {
+  box-shadow:
+    0 0 0 1px rgba(28, 27, 24, 0.06),
+    0 12px 32px -8px rgba(28, 27, 24, 0.14),
+    0 4px 10px -4px rgba(28, 27, 24, 0.06);
+}
+
+.shadow-pill {
+  box-shadow:
+    0 1px 2px rgba(28, 27, 24, 0.06),
+    0 0 0 1px rgba(28, 27, 24, 0.04);
+}
+
 @media print {
   .no-print {
     display: none !important;
   }
   body {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #1c1b18 !important;
   }
   .print-break-avoid {
     break-inside: avoid;

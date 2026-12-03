@@ -1,7 +1,10 @@
 import { useState } from 'react';
-import { Columns3, Plus, Radar, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { motion } from 'motion/react';
+import { ArrowRight, Columns3, Lock, Plus, Radar, Trash2 } from 'lucide-react';
 import { RADAR_TEMPLATES, RETRO_TEMPLATES } from '../model/templates';
 import type { ColumnColor, ColumnDef, RadarAxis, SessionMode } from '../model/types';
+import { Button, Input } from './ui/primitives';
+import { cn } from '../lib/cn';
 
 export interface CreateRoomPayload {
   mode: SessionMode;
@@ -16,6 +19,15 @@ interface LandingProps {
 }
 
 const COLORS: ColumnColor[] = ['emerald', 'rose', 'sky', 'amber', 'violet', 'slate'];
+
+const SWATCH_DOT: Record<ColumnColor, string> = {
+  emerald: 'bg-[#2E8B57]',
+  rose: 'bg-[#C94A3F]',
+  sky: 'bg-[#2D76B5]',
+  amber: 'bg-[#C4821D]',
+  violet: 'bg-[#7A52B3]',
+  slate: 'bg-[#78756E]',
+};
 
 export function Landing({ onCreateRoom }: LandingProps) {
   const [mode, setMode] = useState<SessionMode>('retro');
@@ -58,79 +70,96 @@ export function Landing({ onCreateRoom }: LandingProps) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-10">
-      <div className="mx-auto max-w-4xl">
-        <header className="mb-8 text-center">
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            100% Free · Open Source · Human-Driven · E2E Encrypted
+    <div className="min-h-screen bg-[#FBFBFA] px-4 py-12 sm:py-16">
+      <div className="mx-auto max-w-3xl">
+        {/* Minimal Editorial Hero */}
+        <motion.header
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          className="mb-10 text-center"
+        >
+          <div className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-[#E9E7E2] bg-white px-3 py-1 text-[11px] font-medium text-[#6B6964] shadow-[0_1px_2px_rgba(28,27,24,0.03)]">
+            <Lock className="h-3 w-3 text-[#1C1B18]" />
+            Open Source · Human-Driven · E2E Encrypted
           </div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+          <h1 className="text-4xl font-semibold tracking-[-0.035em] text-[#1C1B18] sm:text-5xl">
             OpenRetro
           </h1>
-          <p className="mt-2 text-sm text-slate-600 sm:text-base">
-            Live agile retrospectives and team health radars. No accounts, no AI, no database, no paywalls.
+          <p className="mx-auto mt-3 max-w-md text-[15px] leading-relaxed text-[#6B6964]">
+            Calm, live retrospectives and team health radars. Zero accounts, zero AI, zero paywalls.
           </p>
-        </header>
+        </motion.header>
 
-        <div className="mb-6 flex justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleModeSwitch('retro')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
-              mode === 'retro'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            <Columns3 className="h-4 w-4" />
-            Live Retrospective
-          </button>
-          <button
-            type="button"
-            onClick={() => handleModeSwitch('radar')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
-              mode === 'radar'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            <Radar className="h-4 w-4" />
-            Team Health Radar
-          </button>
+        {/* Apple-style Segmented Mode Switcher */}
+        <div className="mb-7 flex justify-center">
+          <div className="inline-flex rounded-xl border border-[#E9E7E2] bg-[#F3F2EE] p-1">
+            {(
+              [
+                { id: 'retro', label: 'Retrospective', icon: Columns3 },
+                { id: 'radar', label: 'Team Radar', icon: Radar },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => {
+              const active = mode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleModeSwitch(id)}
+                  className={cn(
+                    'relative inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[13px] font-medium transition-colors',
+                    active ? 'text-[#1C1B18]' : 'text-[#6B6964] hover:text-[#1C1B18]',
+                  )}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="landing-mode-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                      className="shadow-pill absolute inset-0 rounded-lg bg-white"
+                    />
+                  )}
+                  <Icon className="relative z-10 h-3.5 w-3.5" />
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <form
+        {/* Workspace Setup Card */}
+        <motion.form
+          layout
           onSubmit={handleSubmit}
-          className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200"
+          className="shadow-card rounded-2xl border border-[#E9E7E2] bg-white p-6 sm:p-7"
         >
           <div className="mb-6 grid gap-4 sm:grid-cols-3">
             <div className={mode === 'retro' ? 'sm:col-span-2' : 'sm:col-span-3'}>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Session Title
+              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+                Session title
               </label>
-              <input
+              <Input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 required
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
                 placeholder="e.g. Sprint 42 Retro"
               />
             </div>
 
             {mode === 'retro' && (
               <div>
-                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
                   Votes per person
                 </label>
-                <input
+                <Input
                   type="number"
                   min={1}
                   max={20}
                   value={maxVotes}
-                  onChange={(e) => setMaxVotes(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                  onChange={(e) =>
+                    setMaxVotes(Math.max(1, Math.min(20, Number(e.target.value) || 1)))
+                  }
+                  className="tabular-nums"
                 />
               </div>
             )}
@@ -138,36 +167,56 @@ export function Landing({ onCreateRoom }: LandingProps) {
 
           {mode === 'retro' ? (
             <>
-              <div className="mb-4">
-                <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Pick a Template
+              <div className="mb-6">
+                <label className="mb-2 block text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+                  Template
                 </label>
                 <div className="grid gap-2 sm:grid-cols-3">
-                  {RETRO_TEMPLATES.map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => handleSelectRetroTemplate(tpl.id)}
-                      className={`rounded-xl border p-3 text-left transition ${
-                        selectedRetroId === tpl.id
-                          ? 'border-indigo-500 bg-indigo-50/60 ring-1 ring-indigo-500'
-                          : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="text-sm font-semibold text-slate-900">{tpl.name}</div>
-                      <div className="mt-0.5 text-xs text-slate-500">{tpl.description}</div>
-                    </button>
-                  ))}
+                  {RETRO_TEMPLATES.map((tpl) => {
+                    const selected = selectedRetroId === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => handleSelectRetroTemplate(tpl.id)}
+                        className={cn(
+                          'group rounded-xl border p-3.5 text-left transition-all duration-150',
+                          selected
+                            ? 'border-[#1C1B18] bg-[#FBFBFA] shadow-[0_0_0_1px_#1C1B18]'
+                            : 'border-[#EAE8E3] bg-white hover:border-[#D4D1C9] hover:bg-[#FBFBFA]',
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-semibold tracking-[-0.01em] text-[#1C1B18]">
+                            {tpl.name}
+                          </span>
+                          <span className="flex gap-1">
+                            {tpl.columns.slice(0, 4).map((c, i) => (
+                              <span
+                                key={i}
+                                className={cn('h-1.5 w-1.5 rounded-full', SWATCH_DOT[c.color])}
+                              />
+                            ))}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#6B6964]">
+                          {tpl.description}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               <div className="mb-6">
                 <div className="mb-2 flex items-center justify-between">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Customize Columns ({columns.length})
+                  <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+                    Columns ({columns.length})
                   </label>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="xs"
                     onClick={() =>
                       setColumns([
                         ...columns,
@@ -178,16 +227,21 @@ export function Landing({ onCreateRoom }: LandingProps) {
                         },
                       ])
                     }
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add column
-                  </button>
+                  </Button>
                 </div>
                 <div className="space-y-2">
                   {columns.map((col, idx) => (
-                    <div key={idx} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                      <input
+                    <div
+                      key={idx}
+                      className="flex flex-wrap items-center gap-2 rounded-xl border border-[#EFECE6] bg-[#FBFBFA] p-2 sm:flex-nowrap"
+                    >
+                      <span
+                        className={cn('ml-1 h-2.5 w-2.5 shrink-0 rounded-full', SWATCH_DOT[col.color])}
+                      />
+                      <Input
                         type="text"
                         value={col.title}
                         onChange={(e) => {
@@ -196,9 +250,9 @@ export function Landing({ onCreateRoom }: LandingProps) {
                           setColumns(next);
                         }}
                         placeholder="Column title"
-                        className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm sm:w-44"
+                        className="h-8 sm:w-40"
                       />
-                      <input
+                      <Input
                         type="text"
                         value={col.prompt}
                         onChange={(e) => {
@@ -207,7 +261,7 @@ export function Landing({ onCreateRoom }: LandingProps) {
                           setColumns(next);
                         }}
                         placeholder="Prompt question (optional)"
-                        className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                        className="h-8 flex-1"
                       />
                       <select
                         value={col.color}
@@ -216,7 +270,7 @@ export function Landing({ onCreateRoom }: LandingProps) {
                           next[idx] = { ...next[idx], color: e.target.value as ColumnColor };
                           setColumns(next);
                         }}
-                        className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs capitalize"
+                        className="h-8 rounded-lg border border-[#E5E3DD] bg-white px-2 text-xs capitalize text-[#57554F] focus:outline-none"
                       >
                         {COLORS.map((c) => (
                           <option key={c} value={c}>
@@ -225,14 +279,16 @@ export function Landing({ onCreateRoom }: LandingProps) {
                         ))}
                       </select>
                       {columns.length > 1 && (
-                        <button
+                        <Button
                           type="button"
+                          variant="danger"
+                          size="xs"
                           onClick={() => setColumns(columns.filter((_, i) => i !== idx))}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                           title="Remove column"
+                          className="h-8 w-8 p-0"
                         >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
                       )}
                     </div>
                   ))}
@@ -241,49 +297,61 @@ export function Landing({ onCreateRoom }: LandingProps) {
             </>
           ) : (
             <>
-              <div className="mb-4">
-                <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Pick a Radar Preset
+              <div className="mb-6">
+                <label className="mb-2 block text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+                  Radar Preset
                 </label>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {RADAR_TEMPLATES.map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => handleSelectRadarTemplate(tpl.id)}
-                      className={`rounded-xl border p-3 text-left transition ${
-                        selectedRadarId === tpl.id
-                          ? 'border-indigo-500 bg-indigo-50/60 ring-1 ring-indigo-500'
-                          : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="text-sm font-semibold text-slate-900">{tpl.name}</div>
-                      <div className="mt-0.5 text-xs text-slate-500">{tpl.description}</div>
-                    </button>
-                  ))}
+                  {RADAR_TEMPLATES.map((tpl) => {
+                    const selected = selectedRadarId === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => handleSelectRadarTemplate(tpl.id)}
+                        className={cn(
+                          'rounded-xl border p-3.5 text-left transition-all duration-150',
+                          selected
+                            ? 'border-[#1C1B18] bg-[#FBFBFA] shadow-[0_0_0_1px_#1C1B18]'
+                            : 'border-[#EAE8E3] bg-white hover:border-[#D4D1C9] hover:bg-[#FBFBFA]',
+                        )}
+                      >
+                        <div className="text-[13px] font-semibold tracking-[-0.01em] text-[#1C1B18]">
+                          {tpl.name}
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-[#6B6964]">
+                          {tpl.description}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               <div className="mb-6">
                 <div className="mb-2 flex items-center justify-between">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Radar Dimensions ({axes.length}, min 3)
+                  <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+                    Dimensions ({axes.length}, min 3)
                   </label>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="xs"
                     onClick={() =>
                       setAxes([...axes, { label: `Dimension ${axes.length + 1}`, description: '' }])
                     }
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add dimension
-                  </button>
+                  </Button>
                 </div>
                 <div className="space-y-2">
                   {axes.map((ax, idx) => (
-                    <div key={idx} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                      <input
+                    <div
+                      key={idx}
+                      className="flex flex-wrap items-center gap-2 rounded-xl border border-[#EFECE6] bg-[#FBFBFA] p-2 sm:flex-nowrap"
+                    >
+                      <Input
                         type="text"
                         value={ax.label}
                         onChange={(e) => {
@@ -292,9 +360,9 @@ export function Landing({ onCreateRoom }: LandingProps) {
                           setAxes(next);
                         }}
                         placeholder="Dimension name"
-                        className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm sm:w-48"
+                        className="h-8 sm:w-44"
                       />
-                      <input
+                      <Input
                         type="text"
                         value={ax.description}
                         onChange={(e) => {
@@ -303,17 +371,19 @@ export function Landing({ onCreateRoom }: LandingProps) {
                           setAxes(next);
                         }}
                         placeholder="Short description"
-                        className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                        className="h-8 flex-1"
                       />
                       {axes.length > 3 && (
-                        <button
+                        <Button
                           type="button"
+                          variant="danger"
+                          size="xs"
                           onClick={() => setAxes(axes.filter((_, i) => i !== idx))}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                           title="Remove dimension"
+                          className="h-8 w-8 p-0"
                         >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
                       )}
                     </div>
                   ))}
@@ -322,19 +392,16 @@ export function Landing({ onCreateRoom }: LandingProps) {
             </>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <Users className="h-4 w-4 text-slate-400" />
-              Share the room link with unlimited teammates — encryption key stays in the URL fragment.
-            </div>
-            <button
-              type="submit"
-              className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
-            >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFECE6] pt-5">
+            <p className="text-xs text-[#9A9891]">
+              End-to-end encrypted in your browser. The key never leaves your URL fragment.
+            </p>
+            <Button type="submit" variant="primary" size="md">
               Start Live Session
-            </button>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
           </div>
-        </form>
+        </motion.form>
       </div>
     </div>
   );

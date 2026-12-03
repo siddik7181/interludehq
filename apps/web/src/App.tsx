@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
+import { Toaster } from 'sonner';
 import { generateRoomId, generateRoomKey } from './sync/crypto';
 import {
   buildRoomHash,
@@ -15,11 +16,14 @@ import { Landing, type CreateRoomPayload } from './components/Landing';
 import { TopBar } from './components/TopBar';
 import { RetroBoard } from './components/RetroBoard';
 import { RadarBoard } from './components/RadarBoard';
+import { BaseTooltip, Button, Input, ModalDialog } from './components/ui/primitives';
 
 function NamePromptModal({
+  open,
   initialName,
   onSubmit,
 }: {
+  open: boolean;
   initialName: string;
   onSubmit: (name: string) => void;
 }) {
@@ -32,33 +36,26 @@ function NamePromptModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4 backdrop-blur-xs">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl ring-1 ring-slate-200"
-      >
-        <h2 className="text-lg font-bold text-slate-900">Join Live Session</h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Enter your name so your team knows who you are. No account required.
-        </p>
-        <input
+    <ModalDialog
+      open={open}
+      title="Join live session"
+      description="Enter your display name so your team recognizes you. No account or sign-in required."
+    >
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <Input
           type="text"
           autoFocus
           required
           maxLength={40}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Your display name"
-          className="mt-4 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+          placeholder="Your name"
         />
-        <button
-          type="submit"
-          className="mt-4 w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
-        >
-          Join Room
-        </button>
+        <Button type="submit" variant="primary" size="md" className="w-full">
+          Continue to Room
+        </Button>
       </form>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -116,8 +113,8 @@ function RoomView({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      {!user.name && <NamePromptModal initialName="" onSubmit={onSetName} />}
+    <div className="min-h-screen bg-[#FBFBFA] text-[#1C1B18]">
+      <NamePromptModal open={!user.name} initialName="" onSubmit={onSetName} />
 
       <TopBar
         doc={doc}
@@ -129,13 +126,14 @@ function RoomView({
       />
 
       {!snapshot.initialized ? (
-        <div className="mx-auto max-w-md px-4 py-20 text-center">
-          <div className="text-sm font-semibold text-slate-700">
-            Syncing encrypted room state from peers...
+        <div className="mx-auto flex max-w-md flex-col items-center px-4 py-28 text-center">
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#E5E3DD] border-t-[#1C1B18]" />
+          <div className="mt-4 text-sm font-medium text-[#1C1B18]">
+            Syncing encrypted session…
           </div>
-          <p className="mt-2 text-xs text-slate-500">
-            Make sure at least one teammate has this session open. If you opened a brand-new link,
-            return home to create a session.
+          <p className="mt-1.5 text-xs leading-relaxed text-[#6B6964]">
+            Waiting for a teammate in this room to share the live state. If this is an old link,
+            return home to start a fresh session.
           </p>
         </div>
       ) : snapshot.mode === 'radar' ? (
@@ -186,19 +184,33 @@ export function App() {
     setRoute(null);
   };
 
-  if (!route) {
-    return <Landing onCreateRoom={handleCreateRoom} />;
-  }
-
   return (
-    <RoomView
-      key={route.roomId}
-      route={route}
-      user={user}
-      pendingInit={pendingInit}
-      onClearPendingInit={() => setPendingInit(null)}
-      onSetName={handleSetName}
-      onLeave={handleLeave}
-    />
+    <BaseTooltip.Provider delay={250}>
+      <Toaster
+        position="bottom-center"
+        toastOptions={{
+          style: {
+            background: '#1C1B18',
+            color: '#FFFFFF',
+            border: '1px solid rgba(255,255,255,0.08)',
+            borderRadius: '12px',
+            fontSize: '13px',
+          },
+        }}
+      />
+      {!route ? (
+        <Landing onCreateRoom={handleCreateRoom} />
+      ) : (
+        <RoomView
+          key={route.roomId}
+          route={route}
+          user={user}
+          pendingInit={pendingInit}
+          onClearPendingInit={() => setPendingInit(null)}
+          onSetName={handleSetName}
+          onLeave={handleLeave}
+        />
+      )}
+    </BaseTooltip.Provider>
   );
 }

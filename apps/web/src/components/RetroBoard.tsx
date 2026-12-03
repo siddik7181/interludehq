@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type * as Y from 'yjs';
+import { motion } from 'motion/react';
+import { toast } from 'sonner';
 import {
   DndContext,
   PointerSensor,
@@ -61,6 +63,8 @@ import type {
   RetroCard,
   RoomSnapshot,
 } from '../model/types';
+import { Button, Input, Tip } from './ui/primitives';
+import { cn } from '../lib/cn';
 
 interface RetroBoardProps {
   doc: Y.Doc;
@@ -70,36 +74,45 @@ interface RetroBoardProps {
   currentUserName: string;
 }
 
-const COL_STYLES: Record<ColumnColor, { header: string; border: string; badge: string }> = {
+const COL_STYLES: Record<
+  ColumnColor,
+  { dot: string; tint: string; badge: string; border: string }
+> = {
   emerald: {
-    header: 'bg-emerald-50 text-emerald-900 border-emerald-200',
-    border: 'border-emerald-200',
-    badge: 'bg-emerald-100 text-emerald-800',
+    dot: 'bg-[#2E8B57]',
+    tint: 'bg-[#F3F8F5]',
+    badge: 'bg-[#E5F2EA] text-[#1E6B47]',
+    border: 'border-[#DCECE2]',
   },
   rose: {
-    header: 'bg-rose-50 text-rose-900 border-rose-200',
-    border: 'border-rose-200',
-    badge: 'bg-rose-100 text-rose-800',
+    dot: 'bg-[#C94A3F]',
+    tint: 'bg-[#FCF5F4]',
+    badge: 'bg-[#F8E5E3] text-[#9F2D24]',
+    border: 'border-[#F1DAD7]',
   },
   amber: {
-    header: 'bg-amber-50 text-amber-900 border-amber-200',
-    border: 'border-amber-200',
-    badge: 'bg-amber-100 text-amber-800',
+    dot: 'bg-[#C4821D]',
+    tint: 'bg-[#FCF9F1]',
+    badge: 'bg-[#F7ECDA] text-[#8E5511]',
+    border: 'border-[#EFE2C6]',
   },
   sky: {
-    header: 'bg-sky-50 text-sky-900 border-sky-200',
-    border: 'border-sky-200',
-    badge: 'bg-sky-100 text-sky-800',
+    dot: 'bg-[#2D76B5]',
+    tint: 'bg-[#F3F8FC]',
+    badge: 'bg-[#E3EFF9] text-[#1B5887]',
+    border: 'border-[#D7E6F4]',
   },
   violet: {
-    header: 'bg-violet-50 text-violet-900 border-violet-200',
-    border: 'border-violet-200',
-    badge: 'bg-violet-100 text-violet-800',
+    dot: 'bg-[#7A52B3]',
+    tint: 'bg-[#F8F5FC]',
+    badge: 'bg-[#ECE4F7] text-[#5B3886]',
+    border: 'border-[#E3D8F2]',
   },
   slate: {
-    header: 'bg-slate-100 text-slate-900 border-slate-200',
-    border: 'border-slate-200',
-    badge: 'bg-slate-200 text-slate-800',
+    dot: 'bg-[#78756E]',
+    tint: 'bg-[#F5F4F1]',
+    badge: 'bg-[#EAE8E3] text-[#4E4C46]',
+    border: 'border-[#E5E3DD]',
   },
 };
 
@@ -128,32 +141,39 @@ function DraggableCardItem({
         setDropRef(el);
       }}
       style={style}
-      className={`group flex items-start gap-2 rounded-lg border bg-white p-2.5 text-sm shadow-xs transition ${
-        isDragging ? 'z-30 opacity-75 shadow-md ring-2 ring-indigo-400' : ''
-      } ${isOver ? 'border-indigo-500 bg-indigo-50/40 ring-2 ring-indigo-300' : 'border-slate-200'}`}
+      className={cn(
+        'group flex items-start gap-2 rounded-xl border bg-white p-3 text-[13px] shadow-card transition',
+        isDragging ? 'z-30 opacity-85 shadow-float ring-1 ring-[#1C1B18]' : '',
+        isOver
+          ? 'border-[#1C1B18] bg-[#F5F4F1] ring-2 ring-[#1C1B18]/15'
+          : 'border-[#E9E7E2]',
+      )}
     >
       <button
         type="button"
         {...attributes}
         {...listeners}
-        className="mt-0.5 cursor-grab text-slate-400 hover:text-slate-600 active:cursor-grabbing"
+        className="mt-0.5 cursor-grab text-[#B4B1A9] transition hover:text-[#1C1B18] active:cursor-grabbing"
         title="Drag onto another card or group to cluster"
       >
         <GripVertical className="h-4 w-4" />
       </button>
       <div className="min-w-0 flex-1">
-        <p className="whitespace-pre-wrap break-words text-slate-800">{card.content}</p>
-        <div className="mt-1 text-[11px] text-slate-400">{card.authorName}</div>
+        <p className="whitespace-pre-wrap break-words leading-relaxed text-[#1C1B18]">
+          {card.content}
+        </p>
+        <div className="mt-1.5 text-[11px] text-[#9A9891]">{card.authorName}</div>
       </div>
       {onUngroup && (
-        <button
-          type="button"
-          onClick={onUngroup}
-          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-          title="Remove from group"
-        >
-          <Ungroup className="h-3.5 w-3.5" />
-        </button>
+        <Tip label="Remove from group">
+          <button
+            type="button"
+            onClick={onUngroup}
+            className="rounded-md p-1 text-[#9A9891] transition hover:bg-[#F3F2EE] hover:text-[#1C1B18]"
+          >
+            <Ungroup className="h-3.5 w-3.5" />
+          </button>
+        </Tip>
       )}
     </div>
   );
@@ -173,26 +193,27 @@ function DroppableGroupBox({
   return (
     <div
       ref={setNodeRef}
-      className={`rounded-xl border-2 p-2.5 transition ${
+      className={cn(
+        'rounded-2xl border border-dashed p-2.5 transition',
         isOver
-          ? 'border-indigo-500 bg-indigo-50/50'
-          : 'border-dashed border-indigo-200 bg-indigo-50/20'
-      }`}
+          ? 'border-[#1C1B18] bg-[#EFECE6]/70'
+          : 'border-[#D4D1C9] bg-white/70',
+      )}
     >
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <input
           type="text"
           value={group.title}
           onChange={(e) => renameGroup(doc, group.id, { title: e.target.value })}
-          placeholder="Group title"
-          className="min-w-0 flex-1 rounded-md border border-transparent bg-white/80 px-2 py-1 text-xs font-semibold text-slate-900 focus:border-indigo-400 focus:bg-white focus:outline-none"
+          placeholder="Group theme"
+          className="min-w-0 flex-1 rounded-lg border border-transparent bg-white px-2.5 py-1 text-xs font-semibold text-[#1C1B18] focus:border-[#1C1B18]/30 focus:outline-none"
         />
         <input
           type="text"
           value={group.topic}
           onChange={(e) => renameGroup(doc, group.id, { topic: e.target.value })}
           placeholder="#topic"
-          className="w-24 rounded-md border border-transparent bg-white/80 px-2 py-1 text-xs text-indigo-700 focus:border-indigo-400 focus:bg-white focus:outline-none"
+          className="w-24 rounded-lg border border-transparent bg-white px-2 py-1 text-xs font-medium text-[#6B6964] focus:border-[#1C1B18]/30 focus:outline-none"
         />
       </div>
       <div className="space-y-2">
@@ -259,7 +280,8 @@ export function RetroBoard({
     setActionTitle('');
   };
 
-  const slug = snapshot.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'retro';
+  const slug =
+    snapshot.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'retro';
 
   // STEP 4: ACTION PLAN (DISCUSS)
   if (snapshot.step === 'discuss') {
@@ -267,18 +289,23 @@ export function RetroBoard({
     const colMap = new Map(snapshot.columns.map((c) => [c.id, c]));
 
     return (
-      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 lg:grid-cols-3">
+      <motion.main
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25 }}
+        className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-3"
+      >
         <section className="space-y-3 lg:col-span-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold uppercase tracking-wide text-slate-600">
+            <h2 className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
               Prioritized Discussion ({items.length})
             </h2>
-            <span className="text-xs text-slate-500">Sorted by votes</span>
+            <span className="text-xs text-[#9A9891]">Ranked by votes</span>
           </div>
 
           {items.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-              No comments yet. Go back to Comments to add cards.
+            <div className="rounded-2xl border border-dashed border-[#DFDDD6] bg-white p-10 text-center text-sm text-[#6B6964]">
+              No comments yet. Return to Comments to add cards.
             </div>
           ) : (
             items.map((item) => {
@@ -286,107 +313,109 @@ export function RetroBoard({
               const style = COL_STYLES[col?.color ?? 'slate'];
               const isSpotlight = snapshot.config.spotlightId === item.id;
               return (
-                <div
+                <motion.div
+                  layout
                   key={item.id}
-                  className={`rounded-xl border bg-white p-4 shadow-xs transition ${
+                  className={cn(
+                    'rounded-2xl border bg-white p-4 transition-all duration-200',
                     isSpotlight
-                      ? 'border-indigo-500 ring-2 ring-indigo-300'
-                      : 'border-slate-200'
-                  }`}
+                      ? 'border-[#1C1B18] shadow-float ring-1 ring-[#1C1B18]'
+                      : 'border-[#E9E7E2] shadow-card',
+                  )}
                 >
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-800">
-                        <ThumbsUp className="h-3 w-3" />
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#1C1B18] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-white">
+                        <ThumbsUp className="h-2.5 w-2.5" />
                         {item.votes}
                       </span>
                       {col && (
-                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${style.badge}`}>
+                        <span
+                          className={cn(
+                            'rounded-full px-2.5 py-0.5 text-[11px] font-medium',
+                            style.badge,
+                          )}
+                        >
                           {col.title}
                         </span>
                       )}
                       {item.topic && (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                        <span className="rounded-full bg-[#F3F2EE] px-2.5 py-0.5 text-[11px] font-medium text-[#57554F]">
                           #{item.topic}
                         </span>
                       )}
                     </div>
                     {isFacilitator && (
-                      <button
+                      <Button
                         type="button"
+                        variant={isSpotlight ? 'primary' : 'ghost'}
+                        size="xs"
                         onClick={() =>
                           updateConfig(doc, { spotlightId: isSpotlight ? null : item.id })
                         }
-                        className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ${
-                          isSpotlight
-                            ? 'bg-indigo-600 text-white'
-                            : 'text-slate-500 hover:bg-slate-100'
-                        }`}
                       >
-                        <Sparkles className="h-3.5 w-3.5" />
+                        <Sparkles className="h-3 w-3" />
                         {isSpotlight ? 'Spotlit' : 'Spotlight'}
-                      </button>
+                      </Button>
                     )}
                   </div>
 
                   {item.kind === 'group' ? (
                     <>
-                      <h3 className="mb-2 text-sm font-bold text-slate-900">{item.title}</h3>
-                      <ul className="space-y-1.5 border-l-2 border-indigo-200 pl-3">
+                      <h3 className="mb-2 text-[14px] font-semibold tracking-[-0.01em] text-[#1C1B18]">
+                        {item.title}
+                      </h3>
+                      <ul className="space-y-1.5 border-l-2 border-[#E5E3DD] pl-3">
                         {item.cards.map((c) => (
-                          <li key={c.id} className="text-sm text-slate-700">
+                          <li key={c.id} className="text-[13px] leading-relaxed text-[#37352F]">
                             {c.content}{' '}
-                            <span className="text-xs text-slate-400">— {c.authorName}</span>
+                            <span className="text-xs text-[#9A9891]">— {c.authorName}</span>
                           </li>
                         ))}
                       </ul>
                     </>
                   ) : (
-                    <p className="text-sm text-slate-800">
+                    <p className="text-[14px] leading-relaxed text-[#1C1B18]">
                       {item.cards[0].content}{' '}
-                      <span className="text-xs text-slate-400">— {item.cards[0].authorName}</span>
+                      <span className="text-xs text-[#9A9891]">— {item.cards[0].authorName}</span>
                     </p>
                   )}
-                </div>
+                </motion.div>
               );
             })
           )}
         </section>
 
-        <aside className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:sticky lg:top-32 lg:self-start">
-          <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-700">
+        <aside className="shadow-card rounded-2xl border border-[#E9E7E2] bg-white p-5 lg:sticky lg:top-28 lg:self-start">
+          <h2 className="mb-3 text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
             Action Items ({snapshot.actions.length})
           </h2>
 
           <form onSubmit={handleAddAction} className="mb-4 space-y-2">
-            <input
+            <Input
               type="text"
               value={actionTitle}
               onChange={(e) => setActionTitle(e.target.value)}
-              placeholder="What will we do next sprint?"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              placeholder="What will we change next sprint?"
             />
             <div className="flex gap-2">
-              <input
+              <Input
                 type="text"
                 list="retro-participants"
                 value={actionAssignee}
                 onChange={(e) => setActionAssignee(e.target.value)}
                 placeholder="Owner (optional)"
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                className="h-8 min-w-0 flex-1 text-xs"
               />
               <datalist id="retro-participants">
                 {participants.map((p) => (
                   <option key={p.clientId} value={p.name} />
                 ))}
               </datalist>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-              >
+              <Button type="submit" variant="primary" size="sm">
                 <Plus className="h-3.5 w-3.5" />
                 Add
-              </button>
+              </Button>
             </div>
           </form>
 
@@ -394,25 +423,25 @@ export function RetroBoard({
             {snapshot.actions.map((act) => (
               <li
                 key={act.id}
-                className="flex items-start gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-sm"
+                className="flex items-start gap-2.5 rounded-xl border border-[#EFECE6] bg-[#FBFBFA] p-3 text-[13px]"
               >
                 <button
                   type="button"
                   onClick={() => toggleActionItem(doc, act.id)}
-                  className="mt-0.5 text-indigo-600"
+                  className="mt-0.5 text-[#1C1B18]"
                 >
                   {act.done ? (
-                    <CheckSquare className="h-4 w-4" />
+                    <CheckSquare className="h-4 w-4 text-[#2E8B57]" />
                   ) : (
-                    <Square className="h-4 w-4 text-slate-400" />
+                    <Square className="h-4 w-4 text-[#B4B1A9]" />
                   )}
                 </button>
                 <div className="min-w-0 flex-1">
-                  <div className={act.done ? 'text-slate-400 line-through' : 'text-slate-800'}>
+                  <div className={act.done ? 'text-[#9A9891] line-through' : 'text-[#1C1B18]'}>
                     {act.title}
                   </div>
                   {act.assigneeName && (
-                    <div className="mt-0.5 text-[11px] font-medium text-indigo-600">
+                    <div className="mt-0.5 text-[11px] font-medium text-[#6B6964]">
                       @{act.assigneeName}
                     </div>
                   )}
@@ -420,7 +449,7 @@ export function RetroBoard({
                 <button
                   type="button"
                   onClick={() => deleteActionItem(doc, act.id)}
-                  className="text-slate-400 hover:text-rose-600"
+                  className="text-[#B4B1A9] transition hover:text-[#9F2D24]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -428,7 +457,7 @@ export function RetroBoard({
             ))}
           </ul>
         </aside>
-      </main>
+      </motion.main>
     );
   }
 
@@ -440,34 +469,42 @@ export function RetroBoard({
     const colMap = new Map(snapshot.columns.map((c) => [c.id, c.title]));
 
     return (
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">
-        <section className="print-break-avoid rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+      <motion.main
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25 }}
+        className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-6"
+      >
+        <section className="print-break-avoid shadow-card rounded-2xl border border-[#E9E7E2] bg-white p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-lg font-bold text-slate-900">ROTI — Return on Time Invested</h2>
-              <p className="text-xs text-slate-500">
-                Rate how valuable this retrospective was (1 = low, 5 = super valuable).
+              <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-[#1C1B18]">
+                ROTI — Return on Time Invested
+              </h2>
+              <p className="mt-0.5 text-xs text-[#6B6964]">
+                Rate how valuable this session was (1 = low, 5 = super valuable).
               </p>
             </div>
             <div className="text-right">
-              <div className="text-3xl font-extrabold text-indigo-600">
+              <div className="text-3xl font-semibold tracking-[-0.03em] tabular-nums text-[#1C1B18]">
                 {roti.count ? `${roti.average} / 5` : '—'}
               </div>
-              <div className="text-xs text-slate-500">{roti.count} responses</div>
+              <div className="text-xs text-[#9A9891]">{roti.count} responses</div>
             </div>
           </div>
 
-          <div className="no-print mt-4 flex flex-wrap gap-2">
+          <div className="no-print mt-5 flex flex-wrap gap-2">
             {[1, 2, 3, 4, 5].map((score) => (
               <button
                 key={score}
                 type="button"
                 onClick={() => setRotiScore(doc, currentUserId, score)}
-                className={`h-10 w-12 rounded-lg text-sm font-bold transition ${
+                className={cn(
+                  'h-10 w-12 rounded-xl text-sm font-semibold tabular-nums transition-all duration-150 active:scale-[0.97]',
                   myRoti === score
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-700 hover:bg-indigo-50 hover:text-indigo-700'
-                }`}
+                    ? 'bg-[#1C1B18] text-white shadow-pill'
+                    : 'border border-[#E5E3DD] bg-[#FBFBFA] text-[#57554F] hover:border-[#C9C6BE] hover:text-[#1C1B18]',
+                )}
               >
                 {score}
               </button>
@@ -475,20 +512,20 @@ export function RetroBoard({
           </div>
 
           {roti.count > 0 && (
-            <div className="mt-4 space-y-1.5">
+            <div className="mt-5 space-y-2">
               {[5, 4, 3, 2, 1].map((s) => {
                 const count = roti.distribution[s] ?? 0;
                 const pct = Math.round((count / roti.count) * 100);
                 return (
-                  <div key={s} className="flex items-center gap-2 text-xs">
-                    <span className="w-6 font-semibold text-slate-600">{s}★</span>
-                    <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                  <div key={s} className="flex items-center gap-3 text-xs">
+                    <span className="w-6 font-medium tabular-nums text-[#6B6964]">{s}★</span>
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#EFECE6]">
                       <div
-                        className="h-full rounded-full bg-indigo-500 transition-all"
+                        className="h-full rounded-full bg-[#1C1B18] transition-all duration-300"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                    <span className="w-10 text-right text-slate-500">{count}</span>
+                    <span className="w-8 text-right tabular-nums text-[#9A9891]">{count}</span>
                   </div>
                 );
               })}
@@ -496,76 +533,78 @@ export function RetroBoard({
           )}
         </section>
 
-        <section className="no-print rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <section className="no-print shadow-card rounded-2xl border border-[#E9E7E2] bg-white p-6">
           <div className="mb-3 flex items-center gap-2">
-            <Download className="h-4 w-4 text-indigo-600" />
-            <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">
-              Export Session Report (Nothing is stored on any server)
+            <Download className="h-4 w-4 text-[#1C1B18]" />
+            <h2 className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+              Export Report — Nothing is saved on any server
             </h2>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button
+            <Button
               type="button"
-              onClick={() =>
-                downloadTextFile(`${slug}.md`, exportRetroMarkdown(snapshot), 'text/markdown')
-              }
-              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+              variant="primary"
+              size="md"
+              onClick={() => {
+                downloadTextFile(`${slug}.md`, exportRetroMarkdown(snapshot), 'text/markdown');
+                toast.success('Exported Markdown report');
+              }}
             >
-              <FileText className="h-4 w-4" />
+              <FileText className="h-3.5 w-3.5" />
               Markdown (.md)
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              onClick={() =>
-                downloadTextFile(`${slug}.csv`, exportRetroCsv(snapshot), 'text/csv')
-              }
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              variant="secondary"
+              size="md"
+              onClick={() => {
+                downloadTextFile(`${slug}.csv`, exportRetroCsv(snapshot), 'text/csv');
+                toast.success('Exported CSV');
+              }}
             >
-              <FileSpreadsheet className="h-4 w-4" />
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[#6B6964]" />
               CSV (.csv)
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              onClick={() =>
-                downloadTextFile(`${slug}.json`, exportRetroJson(snapshot), 'application/json')
-              }
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              variant="secondary"
+              size="md"
+              onClick={() => {
+                downloadTextFile(`${slug}.json`, exportRetroJson(snapshot), 'application/json');
+                toast.success('Exported JSON');
+              }}
             >
-              <FileJson className="h-4 w-4" />
+              <FileJson className="h-3.5 w-3.5 text-[#6B6964]" />
               JSON (.json)
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <Printer className="h-4 w-4" />
+            </Button>
+            <Button type="button" variant="secondary" size="md" onClick={() => window.print()}>
+              <Printer className="h-3.5 w-3.5 text-[#6B6964]" />
               Print / Save PDF
-            </button>
+            </Button>
           </div>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <h2 className="mb-4 text-lg font-bold text-slate-900">
+        <section className="shadow-card rounded-2xl border border-[#E9E7E2] bg-white p-6">
+          <h2 className="mb-5 text-[17px] font-semibold tracking-[-0.02em] text-[#1C1B18]">
             {snapshot.title} — Summary
           </h2>
 
           <div className="mb-6">
-            <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+            <h3 className="mb-2 text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
               Action Items ({snapshot.actions.length})
             </h3>
             {snapshot.actions.length === 0 ? (
-              <p className="text-sm text-slate-400">No action items recorded.</p>
+              <p className="text-sm text-[#9A9891]">No action items recorded.</p>
             ) : (
-              <ul className="space-y-1.5 text-sm">
+              <ul className="space-y-1.5 text-[13px]">
                 {snapshot.actions.map((a) => (
                   <li key={a.id} className="flex items-center gap-2">
                     <span>{a.done ? '☑' : '☐'}</span>
-                    <span className={a.done ? 'line-through text-slate-400' : 'text-slate-800'}>
+                    <span className={a.done ? 'text-[#9A9891] line-through' : 'text-[#1C1B18]'}>
                       {a.title}
                     </span>
                     {a.assigneeName && (
-                      <span className="text-xs font-medium text-indigo-600">@{a.assigneeName}</span>
+                      <span className="text-xs font-medium text-[#6B6964]">@{a.assigneeName}</span>
                     )}
                   </li>
                 ))}
@@ -574,37 +613,38 @@ export function RetroBoard({
           </div>
 
           <div>
-            <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+            <h3 className="mb-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
               Prioritized Comments ({snapshot.cards.length})
             </h3>
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {items.map((item) => (
                 <div
                   key={item.id}
-                  className="print-break-avoid rounded-lg border border-slate-100 bg-slate-50 p-3 text-sm"
+                  className="print-break-avoid rounded-xl border border-[#EFECE6] bg-[#FBFBFA] p-3.5 text-[13px]"
                 >
-                  <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-slate-600">
-                    <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-indigo-800">
+                  <div className="mb-1.5 flex items-center gap-2 text-[11px] font-medium text-[#6B6964]">
+                    <span className="rounded-full bg-[#1C1B18] px-2 py-0.5 tabular-nums text-white">
                       {item.votes} votes
                     </span>
                     <span>{colMap.get(item.columnId)}</span>
-                    {item.topic && <span className="text-indigo-600">#{item.topic}</span>}
+                    {item.topic && <span>#{item.topic}</span>}
                   </div>
                   {item.kind === 'group' ? (
                     <>
-                      <div className="font-semibold text-slate-900">{item.title}</div>
-                      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-slate-700">
+                      <div className="font-semibold text-[#1C1B18]">{item.title}</div>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[#37352F]">
                         {item.cards.map((c) => (
                           <li key={c.id}>
-                            {c.content} <span className="text-xs text-slate-400">({c.authorName})</span>
+                            {c.content}{' '}
+                            <span className="text-xs text-[#9A9891]">({c.authorName})</span>
                           </li>
                         ))}
                       </ul>
                     </>
                   ) : (
-                    <div className="text-slate-800">
+                    <div className="text-[#1C1B18]">
                       {item.cards[0].content}{' '}
-                      <span className="text-xs text-slate-400">({item.cards[0].authorName})</span>
+                      <span className="text-xs text-[#9A9891]">({item.cards[0].authorName})</span>
                     </div>
                   )}
                 </div>
@@ -612,7 +652,7 @@ export function RetroBoard({
             </div>
           </div>
         </section>
-      </main>
+      </motion.main>
     );
   }
 
@@ -625,23 +665,30 @@ export function RetroBoard({
         : 'md:grid-cols-2 lg:grid-cols-4';
 
   const boardContent = (
-    <main className="mx-auto max-w-7xl px-4 py-5">
+    <motion.main
+      key={snapshot.step}
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
+      className="mx-auto max-w-7xl px-4 py-5 sm:px-6"
+    >
       {/* Contextual Step Banner */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
+      <div className="shadow-card mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E9E7E2] bg-white px-4 py-2.5 text-xs">
         {snapshot.step === 'comments' && (
           <>
-            <span className="text-slate-600">
-              Write your thoughts in each column. Press <strong>Enter</strong> to post quickly.
+            <span className="text-[#6B6964]">
+              Write your thoughts in each column. Press{' '}
+              <kbd className="rounded border border-[#E5E3DD] bg-[#F5F4F1] px-1.5 py-0.5 font-mono text-[10px] text-[#1C1B18]">
+                Enter
+              </kbd>{' '}
+              to post.
             </span>
             {isFacilitator && (
-              <button
+              <Button
                 type="button"
+                variant={snapshot.config.blurOthers ? 'primary' : 'secondary'}
+                size="xs"
                 onClick={() => updateConfig(doc, { blurOthers: !snapshot.config.blurOthers })}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition ${
-                  snapshot.config.blurOthers
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
               >
                 {snapshot.config.blurOthers ? (
                   <>
@@ -654,31 +701,32 @@ export function RetroBoard({
                     Blur Others&apos; Cards
                   </>
                 )}
-              </button>
+              </Button>
             )}
           </>
         )}
 
         {snapshot.step === 'group' && (
-          <span className="text-slate-600">
-            Drag any card onto another card (or group) to cluster similar themes, then give each group a title and optional <strong>#topic</strong>.
+          <span className="text-[#6B6964]">
+            Drag any card onto another card or group to cluster themes, then name each group and add an optional{' '}
+            <strong className="font-semibold text-[#1C1B18]">#topic</strong>.
           </span>
         )}
 
         {snapshot.step === 'vote' && (
           <>
             <div className="flex items-center gap-3">
-              <span className="text-slate-600">
-                Vote on the cards or groups you want to discuss most.
+              <span className="text-[#6B6964]">
+                Vote on the cards or themes you want to discuss most.
               </span>
-              <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 font-bold text-indigo-800">
-                {remainingVotes} / {snapshot.config.maxVotes} votes left
+              <span className="rounded-full bg-[#1C1B18] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-white">
+                {remainingVotes} / {snapshot.config.maxVotes} left
               </span>
             </div>
             {isFacilitator && (
-              <div className="flex items-center gap-1.5">
-                <span className="text-slate-500">Votes/person:</span>
-                <input
+              <div className="flex items-center gap-2">
+                <span className="text-[#9A9891]">Votes / person</span>
+                <Input
                   type="number"
                   min={1}
                   max={20}
@@ -688,7 +736,7 @@ export function RetroBoard({
                       maxVotes: Math.max(1, Math.min(20, Number(e.target.value) || 1)),
                     })
                   }
-                  className="w-16 rounded-md border border-slate-300 px-2 py-1 text-center font-semibold"
+                  className="h-7 w-16 px-2 text-center text-xs font-semibold tabular-nums"
                 />
               </div>
             )}
@@ -707,23 +755,38 @@ export function RetroBoard({
           return (
             <div
               key={col.id}
-              className={`flex flex-col rounded-2xl border bg-slate-50/70 ${style.border}`}
+              className={cn(
+                'flex flex-col rounded-2xl border p-3',
+                style.tint,
+                style.border,
+              )}
             >
-              <div className={`rounded-t-2xl border-b px-4 py-3 ${style.header}`}>
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold">{col.title}</h2>
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${style.badge}`}>
+              <div className="mb-3 px-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className={cn('h-2 w-2 rounded-full', style.dot)} />
+                    <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-[#1C1B18]">
+                      {col.title}
+                    </h2>
+                  </div>
+                  <span
+                    className={cn(
+                      'rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums',
+                      style.badge,
+                    )}
+                  >
                     {colCards.length}
                   </span>
                 </div>
-                {col.prompt && <p className="mt-0.5 text-xs opacity-80">{col.prompt}</p>}
+                {col.prompt && (
+                  <p className="mt-1 text-[11px] leading-relaxed text-[#6B6964]">{col.prompt}</p>
+                )}
               </div>
 
-              <div className="flex-1 space-y-2.5 p-3">
-                {/* Input in Comments step */}
+              <div className="flex-1 space-y-2.5">
                 {snapshot.step === 'comments' && (
                   <div className="flex gap-1.5">
-                    <input
+                    <Input
                       type="text"
                       value={drafts[col.id] || ''}
                       onChange={(e) =>
@@ -735,21 +798,22 @@ export function RetroBoard({
                           handleAddCard(col.id);
                         }
                       }}
-                      placeholder="Add a card..."
-                      className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                      placeholder="Add a note…"
+                      className="h-9 min-w-0 flex-1 bg-white"
                     />
-                    <button
+                    <Button
                       type="button"
+                      variant="primary"
+                      size="md"
                       onClick={() => handleAddCard(col.id)}
-                      className="rounded-lg bg-indigo-600 px-3 py-2 text-white hover:bg-indigo-700"
+                      className="w-9 shrink-0 px-0"
                       title="Add card"
                     >
                       <Plus className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </div>
                 )}
 
-                {/* Groups */}
                 {colGroups.map((grp) => {
                   const members = colCards.filter((c) => c.groupId === grp.id);
                   if (members.length === 0) return null;
@@ -764,13 +828,13 @@ export function RetroBoard({
                   return (
                     <div
                       key={grp.id}
-                      className="rounded-xl border border-indigo-200 bg-white p-3 shadow-xs"
+                      className="shadow-card rounded-xl border border-[#DFDDD6] bg-white p-3.5"
                     >
                       <div className="mb-2 flex items-center justify-between gap-2">
                         <div>
-                          <div className="text-xs font-bold text-slate-900">{grp.title}</div>
+                          <div className="text-xs font-semibold text-[#1C1B18]">{grp.title}</div>
                           {grp.topic && (
-                            <span className="text-[11px] font-medium text-indigo-600">
+                            <span className="text-[11px] font-medium text-[#6B6964]">
                               #{grp.topic}
                             </span>
                           )}
@@ -781,29 +845,29 @@ export function RetroBoard({
                               type="button"
                               disabled={myVotes === 0}
                               onClick={() => removeVote(doc, currentUserId, grp.id)}
-                              className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                              className="flex h-6 w-6 items-center justify-center rounded-md border border-[#E5E3DD] bg-white text-[#57554F] hover:bg-[#F5F4F1] disabled:opacity-30"
                             >
                               <Minus className="h-3 w-3" />
                             </button>
-                            <span className="min-w-6 text-center text-xs font-bold text-indigo-700">
+                            <span className="min-w-6 text-center text-xs font-semibold tabular-nums text-[#1C1B18]">
                               {totalVotes}
                             </span>
                             <button
                               type="button"
                               disabled={remainingVotes === 0}
                               onClick={() => castVote(doc, currentUserId, grp.id)}
-                              className="rounded bg-indigo-600 p-1 text-white hover:bg-indigo-700 disabled:opacity-30"
+                              className="flex h-6 w-6 items-center justify-center rounded-md bg-[#1C1B18] text-white hover:bg-[#312F2A] disabled:opacity-30"
                             >
                               <Plus className="h-3 w-3" />
                             </button>
                           </div>
                         )}
                       </div>
-                      <ul className="space-y-1.5 border-l-2 border-indigo-100 pl-2.5">
+                      <ul className="space-y-1.5 border-l-2 border-[#EAE8E3] pl-2.5">
                         {members.map((c) => (
-                          <li key={c.id} className="text-sm text-slate-700">
+                          <li key={c.id} className="text-[13px] leading-relaxed text-[#37352F]">
                             {c.content}{' '}
-                            <span className="text-[11px] text-slate-400">— {c.authorName}</span>
+                            <span className="text-[11px] text-[#9A9891]">— {c.authorName}</span>
                           </li>
                         ))}
                       </ul>
@@ -811,7 +875,6 @@ export function RetroBoard({
                   );
                 })}
 
-                {/* Ungrouped Cards */}
                 {ungrouped.map((card) => {
                   if (snapshot.step === 'group') {
                     return <DraggableCardItem key={card.id} card={card} />;
@@ -824,9 +887,13 @@ export function RetroBoard({
                   const myVotes = snapshot.votes[`${currentUserId}:${card.id}`] ?? 0;
 
                   return (
-                    <div
+                    <motion.div
+                      layout
+                      initial={{ opacity: 0, scale: 0.98 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ duration: 0.16 }}
                       key={card.id}
-                      className="rounded-xl border border-slate-200 bg-white p-3 shadow-xs"
+                      className="shadow-card group rounded-xl border border-[#E9E7E2] bg-white p-3.5"
                     >
                       {editingCardId === card.id ? (
                         <div className="space-y-2">
@@ -834,42 +901,45 @@ export function RetroBoard({
                             value={editingText}
                             onChange={(e) => setEditingText(e.target.value)}
                             rows={2}
-                            className="w-full rounded-md border border-indigo-400 p-2 text-sm focus:outline-none"
+                            className="w-full rounded-lg border border-[#1C1B18]/30 p-2 text-[13px] text-[#1C1B18] focus:outline-none"
                           />
                           <div className="flex justify-end gap-1.5">
-                            <button
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="xs"
                               onClick={() => setEditingCardId(null)}
-                              className="rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-100"
                             >
                               Cancel
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                               type="button"
+                              variant="primary"
+                              size="xs"
                               onClick={() => {
                                 updateCard(doc, card.id, editingText);
                                 setEditingCardId(null);
                               }}
-                              className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white"
                             >
                               Save
-                            </button>
+                            </Button>
                           </div>
                         </div>
                       ) : (
                         <>
                           <p
-                            className={`whitespace-pre-wrap break-words text-sm text-slate-800 ${
-                              blurred ? 'select-none blur-xs' : ''
-                            }`}
+                            className={cn(
+                              'whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[#1C1B18]',
+                              blurred && 'select-none blur-[5px]',
+                            )}
                           >
                             {card.content}
                           </p>
-                          <div className="mt-2 flex items-center justify-between gap-2">
-                            <span className="text-[11px] text-slate-400">{card.authorName}</span>
+                          <div className="mt-2.5 flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-[#9A9891]">{card.authorName}</span>
 
                             {snapshot.step === 'comments' && (isMine || isFacilitator) && (
-                              <div className="flex items-center gap-1">
+                              <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
                                 {isMine && (
                                   <button
                                     type="button"
@@ -877,7 +947,7 @@ export function RetroBoard({
                                       setEditingCardId(card.id);
                                       setEditingText(card.content);
                                     }}
-                                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                    className="rounded-md p-1 text-[#9A9891] hover:bg-[#F3F2EE] hover:text-[#1C1B18]"
                                     title="Edit card"
                                   >
                                     <Pencil className="h-3.5 w-3.5" />
@@ -886,7 +956,7 @@ export function RetroBoard({
                                 <button
                                   type="button"
                                   onClick={() => deleteCard(doc, card.id)}
-                                  className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                  className="rounded-md p-1 text-[#9A9891] hover:bg-[#FDF0EE] hover:text-[#9F2D24]"
                                   title="Delete card"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
@@ -900,18 +970,18 @@ export function RetroBoard({
                                   type="button"
                                   disabled={myVotes === 0}
                                   onClick={() => removeVote(doc, currentUserId, card.id)}
-                                  className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                                  className="flex h-6 w-6 items-center justify-center rounded-md border border-[#E5E3DD] bg-white text-[#57554F] hover:bg-[#F5F4F1] disabled:opacity-30"
                                 >
                                   <Minus className="h-3 w-3" />
                                 </button>
-                                <span className="min-w-6 text-center text-xs font-bold text-indigo-700">
+                                <span className="min-w-6 text-center text-xs font-semibold tabular-nums text-[#1C1B18]">
                                   {totalVotes}
                                 </span>
                                 <button
                                   type="button"
                                   disabled={remainingVotes === 0}
                                   onClick={() => castVote(doc, currentUserId, card.id)}
-                                  className="rounded bg-indigo-600 p-1 text-white hover:bg-indigo-700 disabled:opacity-30"
+                                  className="flex h-6 w-6 items-center justify-center rounded-md bg-[#1C1B18] text-white hover:bg-[#312F2A] disabled:opacity-30"
                                 >
                                   <Plus className="h-3 w-3" />
                                 </button>
@@ -920,7 +990,7 @@ export function RetroBoard({
                           </div>
                         </>
                       )}
-                    </div>
+                    </motion.div>
                   );
                 })}
               </div>
@@ -928,7 +998,7 @@ export function RetroBoard({
           );
         })}
       </div>
-    </main>
+    </motion.main>
   );
 
   if (snapshot.step === 'group') {
