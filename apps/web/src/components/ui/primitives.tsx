@@ -1,7 +1,9 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactElement, ReactNode } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { Popover } from '@base-ui/react/popover';
+import { Select } from '@base-ui/react/select';
 import { Tooltip } from '@base-ui/react/tooltip';
+import { Check, ChevronDown } from 'lucide-react';
 import { cn } from '../../lib/cn';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -140,6 +142,80 @@ export function PopoverMenu({
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+export interface SelectOption<T extends string = string> {
+  value: T;
+  label: string;
+  dotClass?: string;
+}
+
+export function SelectMenu<T extends string>({
+  value,
+  onValueChange,
+  options,
+  className,
+  ariaLabel,
+}: {
+  value: T;
+  onValueChange: (value: T) => void;
+  options: SelectOption<T>[];
+  className?: string;
+  ariaLabel?: string;
+}) {
+  const selected = options.find((o) => o.value === value);
+
+  return (
+    <Select.Root
+      value={value}
+      onValueChange={(next) => {
+        if (next != null) onValueChange(next as T);
+      }}
+    >
+      <Select.Trigger
+        aria-label={ariaLabel}
+        className={cn(
+          'inline-flex h-8 min-w-[6.75rem] items-center justify-between gap-2 rounded-lg border border-[#E5E3DD] bg-white px-2.5 text-xs font-medium text-[#1C1B18] shadow-[0_1px_1px_rgba(28,27,24,0.03)] transition hover:bg-[#F5F4F1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C1B18] data-[popup-open]:border-[#1C1B18]/40 data-[popup-open]:ring-4 data-[popup-open]:ring-[#1C1B18]/[0.06]',
+          className,
+        )}
+      >
+        <span className="inline-flex items-center gap-2 truncate">
+          {selected?.dotClass && (
+            <span className={cn('h-2 w-2 shrink-0 rounded-full', selected.dotClass)} />
+          )}
+          <Select.Value>{selected?.label ?? value}</Select.Value>
+        </span>
+        <Select.Icon className="text-[#9A9891]">
+          <ChevronDown className="h-3.5 w-3.5" />
+        </Select.Icon>
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Positioner sideOffset={6} alignItemWithTrigger={false} className="z-50">
+          <Select.Popup className="min-w-[8.5rem] origin-top rounded-xl border border-[#E9E7E2] bg-white p-1 shadow-float transition-all duration-150 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0">
+            <Select.List className="space-y-0.5 outline-none">
+              {options.map((opt) => (
+                <Select.Item
+                  key={opt.value}
+                  value={opt.value}
+                  className="flex cursor-pointer select-none items-center justify-between gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#37352F] outline-none transition-colors data-[highlighted]:bg-[#F5F4F1] data-[highlighted]:text-[#1C1B18] data-[selected]:font-semibold data-[selected]:text-[#1C1B18]"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    {opt.dotClass && (
+                      <span className={cn('h-2 w-2 shrink-0 rounded-full', opt.dotClass)} />
+                    )}
+                    <Select.ItemText>{opt.label}</Select.ItemText>
+                  </span>
+                  <Select.ItemIndicator className="text-[#1C1B18]">
+                    <Check className="h-3.5 w-3.5" />
+                  </Select.ItemIndicator>
+                </Select.Item>
+              ))}
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>
   );
 }
 

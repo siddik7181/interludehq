@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { ArrowRight, Columns3, Lock, Plus, Radar, Trash2 } from 'lucide-react';
 import { RADAR_TEMPLATES, RETRO_TEMPLATES } from '../model/templates';
 import type { ColumnColor, ColumnDef, RadarAxis, SessionMode } from '../model/types';
-import { Button, Input } from './ui/primitives';
+import { Button, Input, SelectMenu, type SelectOption } from './ui/primitives';
 import { cn } from '../lib/cn';
 
 export interface CreateRoomPayload {
@@ -18,8 +18,6 @@ interface LandingProps {
   onCreateRoom: (payload: CreateRoomPayload) => void;
 }
 
-const COLORS: ColumnColor[] = ['emerald', 'rose', 'sky', 'amber', 'violet', 'slate'];
-
 const SWATCH_DOT: Record<ColumnColor, string> = {
   emerald: 'bg-[#2E8B57]',
   rose: 'bg-[#C94A3F]',
@@ -28,6 +26,15 @@ const SWATCH_DOT: Record<ColumnColor, string> = {
   violet: 'bg-[#7A52B3]',
   slate: 'bg-[#78756E]',
 };
+
+const COLOR_OPTIONS: SelectOption<ColumnColor>[] = [
+  { value: 'emerald', label: 'Sage', dotClass: SWATCH_DOT.emerald },
+  { value: 'rose', label: 'Coral', dotClass: SWATCH_DOT.rose },
+  { value: 'sky', label: 'Mist', dotClass: SWATCH_DOT.sky },
+  { value: 'amber', label: 'Sand', dotClass: SWATCH_DOT.amber },
+  { value: 'violet', label: 'Plum', dotClass: SWATCH_DOT.violet },
+  { value: 'slate', label: 'Stone', dotClass: SWATCH_DOT.slate },
+];
 
 export function Landing({ onCreateRoom }: LandingProps) {
   const [mode, setMode] = useState<SessionMode>('retro');
@@ -223,7 +230,7 @@ export function Landing({ onCreateRoom }: LandingProps) {
                         {
                           title: `Column ${columns.length + 1}`,
                           prompt: '',
-                          color: COLORS[columns.length % COLORS.length],
+                          color: COLOR_OPTIONS[columns.length % COLOR_OPTIONS.length].value,
                         },
                       ])
                     }
@@ -263,21 +270,16 @@ export function Landing({ onCreateRoom }: LandingProps) {
                         placeholder="Prompt question (optional)"
                         className="h-8 flex-1"
                       />
-                      <select
+                      <SelectMenu
+                        ariaLabel="Column color"
                         value={col.color}
-                        onChange={(e) => {
+                        options={COLOR_OPTIONS}
+                        onValueChange={(nextColor) => {
                           const next = [...columns];
-                          next[idx] = { ...next[idx], color: e.target.value as ColumnColor };
+                          next[idx] = { ...next[idx], color: nextColor };
                           setColumns(next);
                         }}
-                        className="h-8 rounded-lg border border-[#E5E3DD] bg-white px-2 text-xs capitalize text-[#57554F] focus:outline-none"
-                      >
-                        {COLORS.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
+                      />
                       {columns.length > 1 && (
                         <Button
                           type="button"
