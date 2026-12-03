@@ -103,7 +103,7 @@ export function Landing({ onCreateRoom }: LandingProps) {
           </p>
         </motion.header>
 
-        {/* Apple-style Segmented Mode Switcher */}
+        {/* Segmented Mode Switcher */}
         <div className="mb-10 flex justify-center">
           <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1 ring-1 ring-[var(--border-hairline)]">
             {(
@@ -140,7 +140,7 @@ export function Landing({ onCreateRoom }: LandingProps) {
           </div>
         </div>
 
-        {/* Clean Borderless Notion-style Workspace Setup */}
+        {/* Workspace Setup */}
         <motion.form layout onSubmit={handleSubmit} className="space-y-8">
           <div className="grid gap-4 sm:grid-cols-3">
             <div className={mode === 'retro' ? 'sm:col-span-2' : 'sm:col-span-3'}>

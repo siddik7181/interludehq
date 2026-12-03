@@ -53,7 +53,6 @@ import {
   removeVote,
   renameGroup,
   resetIcebreakerRound,
-  setIcebreakerQuestion,
   setRotiScore,
   setStep,
   shuffleIcebreakerQuestion,
@@ -235,8 +234,6 @@ export function RetroBoard({
   const [editingText, setEditingText] = useState('');
   const [actionTitle, setActionTitle] = useState('');
   const [actionAssignee, setActionAssignee] = useState('');
-  const [editingQuestion, setEditingQuestion] = useState(false);
-  const [questionDraft, setQuestionDraft] = useState('');
 
   const isFacilitator =
     !snapshot.facilitatorId || snapshot.facilitatorId === currentUserId;
@@ -384,78 +381,20 @@ export function RetroBoard({
               <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--fg-muted)]">
                 {speakerName ? `Question for ${speakerName}` : 'Question'}
               </span>
-              {!editingQuestion && (
-                <div className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => shuffleIcebreakerQuestion(doc)}
-                  >
-                    <Shuffle className="h-3 w-3" />
-                    New question
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => {
-                      setQuestionDraft(question);
-                      setEditingQuestion(true);
-                    }}
-                  >
-                    <Pencil className="h-3 w-3" />
-                    Ask anything
-                  </Button>
-                </div>
-              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => shuffleIcebreakerQuestion(doc)}
+              >
+                <Shuffle className="h-3 w-3" />
+                New question
+              </Button>
             </div>
 
-            {editingQuestion ? (
-              <div className="space-y-2.5">
-                <Input
-                  type="text"
-                  value={questionDraft}
-                  onChange={(e) => setQuestionDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && questionDraft.trim()) {
-                      setIcebreakerQuestion(doc, questionDraft);
-                      setEditingQuestion(false);
-                    } else if (e.key === 'Escape') {
-                      setEditingQuestion(false);
-                    }
-                  }}
-                  placeholder="Ask them anything…"
-                  className="h-10 text-[14px]"
-                  autoFocus
-                />
-                <div className="flex justify-end gap-1.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => setEditingQuestion(false)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="xs"
-                    onClick={() => {
-                      if (questionDraft.trim()) setIcebreakerQuestion(doc, questionDraft);
-                      setEditingQuestion(false);
-                    }}
-                  >
-                    Set Question
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <p className="text-[20px] font-semibold leading-[1.35] tracking-[-0.02em] text-[var(--fg-primary)] sm:text-[22px]">
-                {question}
-              </p>
-            )}
+            <p className="text-[20px] font-semibold leading-[1.35] tracking-[-0.02em] text-[var(--fg-primary)] sm:text-[22px]">
+              {question}
+            </p>
           </div>
 
           {/* Primary Action Bar */}
@@ -1013,7 +952,7 @@ export function RetroBoard({
         )}
       </div>
 
-      {/* Notion-style quiet borderless columns */}
+      {/* Quiet borderless columns */}
       <div className={`grid items-start gap-4 ${gridColsClass}`}>
         {snapshot.columns.map((col) => {
           const style = COL_STYLES[col.color] ?? COL_STYLES.slate;

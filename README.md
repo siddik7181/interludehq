@@ -11,7 +11,7 @@ No accounts. No AI. No paywalls. No database. Runs at **$0/month** on Cloudflare
   3. **Vote** — configurable vote limit per participant, live remaining-vote counter, auto-ranked by votes.
   4. **Action Plan** — Spotlight mode to discuss top-voted items one by one, plus live Action Items with owners.
   5. **Close** — live ROTI (Return on Time Invested, 1–5) voting with real-time average and distribution, plus one-click exports.
-- **Team Radar (Health Check)** — live 1–5 spider/radar chart across customizable axes (e.g. Spotify Squad Health Check or Scrum Team Radar), showing team averages and min/max alignment spread.
+- **Team Radar (Health Check)** — live 1–5 spider/radar chart across customizable axes (e.g. Squad Health Check or Scrum Team Radar), showing team averages and min/max alignment spread.
 - **Built-in Templates** — Mad/Sad/Glad, Start/Stop/Continue, 4Ls, Sailboat, DAKI, Starfish, plus custom columns.
 - **Facilitator Controls** — synced countdown timer, step progression, facilitator handoff, participant presence avatars (real display names, no anonymous mode).
 - **Exports** — Markdown, CSV, JSON, SVG (radar), and clean Print-to-PDF (`window.print()`).

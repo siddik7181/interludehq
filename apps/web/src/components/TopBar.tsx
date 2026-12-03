@@ -279,7 +279,7 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Centered Apple-style Segmented Stepper */}
+      {/* Centered Segmented Stepper */}
       {snapshot.mode === 'retro' && (
         <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/65">
           <div className="mx-auto flex max-w-7xl items-center justify-center gap-3 overflow-x-auto px-4 py-1.5 sm:px-6">

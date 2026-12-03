@@ -3,4 +3,5 @@ dist/
 .wrangler/
 .dev.vars
 *.local
+*.tsbuildinfo
 .DS_Store
