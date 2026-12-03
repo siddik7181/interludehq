@@ -87,14 +87,18 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
-      className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6"
+      className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6"
     >
-      <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E9E7E2] bg-white px-4 py-3 shadow-card">
-        <p className="text-xs text-[#6B6964]">
-          Rate each dimension from <strong className="font-semibold text-[#1C1B18]">1</strong>{' '}
-          (needs attention) to <strong className="font-semibold text-[#1C1B18]">5</strong>{' '}
-          (thriving). Live synced across{' '}
-          <span className="font-medium tabular-nums text-[#1C1B18]">{respondentCount}</span>{' '}
+      {/* Borderless Inline Toolbar */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-[var(--fg-secondary)]">
+          Rate each dimension from{' '}
+          <strong className="font-semibold text-[var(--fg-primary)]">1</strong> (needs attention) to{' '}
+          <strong className="font-semibold text-[var(--fg-primary)]">5</strong> (thriving). Synced
+          across{' '}
+          <span className="font-medium tabular-nums text-[var(--fg-primary)]">
+            {respondentCount}
+          </span>{' '}
           {respondentCount === 1 ? 'person' : 'people'}.
         </p>
         <div className="flex flex-wrap gap-1.5">
@@ -107,7 +111,7 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
               toast.success('Exported Markdown report');
             }}
           >
-            <FileText className="h-3.5 w-3.5 text-[#6B6964]" />
+            <FileText className="h-3.5 w-3.5 text-[var(--fg-secondary)]" />
             Markdown
           </Button>
           <Button
@@ -119,11 +123,11 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
               toast.success('Exported CSV');
             }}
           >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-[#6B6964]" />
+            <FileSpreadsheet className="h-3.5 w-3.5 text-[var(--fg-secondary)]" />
             CSV
           </Button>
           <Button type="button" variant="secondary" size="xs" onClick={handleExportSvg}>
-            <Image className="h-3.5 w-3.5 text-[#6B6964]" />
+            <Image className="h-3.5 w-3.5 text-[var(--fg-secondary)]" />
             SVG
           </Button>
           <Button type="button" variant="primary" size="xs" onClick={() => window.print()}>
@@ -133,9 +137,9 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
         </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         {/* Inline SVG Spider Chart */}
-        <section className="shadow-card flex flex-col items-center justify-center rounded-2xl border border-[#E9E7E2] bg-white p-6">
+        <section className="flex flex-col items-center justify-center rounded-2xl bg-[var(--bg-subtle)] p-6">
           <svg
             ref={svgRef}
             viewBox="0 0 440 400"
@@ -151,7 +155,7 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
                   key={level}
                   points={pts}
                   fill="none"
-                  stroke={level === 5 ? '#D4D1C9' : '#ECEAE4'}
+                  stroke={level === 5 ? 'var(--border-strong)' : 'var(--border-hairline)'}
                   strokeWidth={level === 5 ? 1.25 : 1}
                 />
               );
@@ -164,7 +168,14 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
                 Math.abs(lx - CX) < 12 ? 'middle' : lx > CX ? 'start' : 'end';
               return (
                 <g key={s.axis.id}>
-                  <line x1={CX} y1={CY} x2={x2} y2={y2} stroke="#E5E3DD" strokeWidth={1} />
+                  <line
+                    x1={CX}
+                    y1={CY}
+                    x2={x2}
+                    y2={y2}
+                    stroke="var(--border-hairline)"
+                    strokeWidth={1}
+                  />
                   <text
                     x={lx}
                     y={ly}
@@ -172,7 +183,7 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
                     dominantBaseline="middle"
                     fontSize="11.5"
                     fontWeight="500"
-                    fill="#37352F"
+                    fill="var(--fg-secondary)"
                     fontFamily="Inter, -apple-system, sans-serif"
                   >
                     {s.axis.label}
@@ -184,8 +195,9 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
             {respondentCount > 1 && (
               <polygon
                 points={maxPoints}
-                fill="rgba(28, 27, 24, 0.04)"
-                stroke="rgba(28, 27, 24, 0.25)"
+                fill="var(--fg-primary)"
+                fillOpacity={0.05}
+                stroke="var(--fg-muted)"
                 strokeDasharray="3 3"
                 strokeWidth={1}
               />
@@ -194,8 +206,9 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
             {respondentCount > 0 && (
               <polygon
                 points={avgPoints}
-                fill="rgba(28, 27, 24, 0.12)"
-                stroke="#1C1B18"
+                fill="var(--fg-primary)"
+                fillOpacity={0.14}
+                stroke="var(--fg-primary)"
                 strokeWidth={2}
                 strokeLinejoin="round"
               />
@@ -210,22 +223,22 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
                   cx={px}
                   cy={py}
                   r={4.25}
-                  fill="#1C1B18"
-                  stroke="#FFFFFF"
+                  fill="var(--fg-primary)"
+                  stroke="var(--bg-subtle)"
                   strokeWidth={1.75}
                 />
               );
             })}
           </svg>
 
-          <div className="mt-3 flex items-center gap-5 text-[11px] font-medium text-[#6B6964]">
+          <div className="mt-3 flex items-center gap-5 text-[11px] font-medium text-[var(--fg-secondary)]">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#1C1B18]" />
+              <span className="h-2 w-2 rounded-full bg-[var(--fg-primary)]" />
               Team average
             </span>
             {respondentCount > 1 && (
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full border border-dashed border-[#6B6964] bg-[#F3F2EE]" />
+                <span className="h-2 w-2 rounded-full border border-dashed border-[var(--fg-muted)] bg-[var(--bg-muted)]" />
                 Highest score
               </span>
             )}
@@ -233,38 +246,40 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
         </section>
 
         {/* Rating Controls */}
-        <section className="shadow-card space-y-3 rounded-2xl border border-[#E9E7E2] bg-white p-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+        <section className="space-y-3 rounded-2xl bg-[var(--bg-subtle)] p-5">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--fg-muted)]">
               Your Ratings
             </h2>
-            <span className="text-[11px] text-[#9A9891]">Updates live</span>
+            <span className="text-[11px] text-[var(--fg-muted)]">Updates live</span>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             {stats.map((s) => {
               const mine = myScores[s.axis.id] ?? 0;
               return (
                 <div
                   key={s.axis.id}
-                  className="rounded-xl border border-[#EFECE6] bg-[#FBFBFA] p-3.5"
+                  className="shadow-card rounded-xl bg-[var(--bg-elevated)] p-3.5"
                 >
                   <div className="mb-2.5 flex items-start justify-between gap-2">
                     <div>
-                      <div className="text-[13px] font-semibold tracking-[-0.01em] text-[#1C1B18]">
+                      <div className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--fg-primary)]">
                         {s.axis.label}
                       </div>
                       {s.axis.description && (
-                        <div className="mt-0.5 text-xs text-[#6B6964]">{s.axis.description}</div>
+                        <div className="mt-0.5 text-xs text-[var(--fg-secondary)]">
+                          {s.axis.description}
+                        </div>
                       )}
                     </div>
                     <div className="flex items-center gap-2 text-right">
                       <div>
-                        <div className="text-[13px] font-semibold tabular-nums text-[#1C1B18]">
+                        <div className="text-[13px] font-semibold tabular-nums text-[var(--fg-primary)]">
                           {s.count ? `${s.average} / 5` : '—'}
                         </div>
                         {s.count > 1 && (
-                          <div className="text-[10px] tabular-nums text-[#9A9891]">
+                          <div className="text-[10px] tabular-nums text-[var(--fg-muted)]">
                             {s.min}–{s.max} spread
                           </div>
                         )}
@@ -273,10 +288,10 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
                         <Tip label="Remove dimension">
                           <Button
                             type="button"
-                            variant="danger"
+                            variant="ghost"
                             size="xs"
                             onClick={() => handleRemoveAxis(s.axis.id)}
-                            className="no-print h-7 w-7 p-0"
+                            className="no-print h-7 w-7 p-0 text-[var(--fg-muted)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger-fg)]"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
@@ -294,8 +309,8 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
                         className={cn(
                           'h-8 rounded-lg text-xs font-semibold tabular-nums transition-all duration-150 active:scale-[0.97]',
                           mine === val
-                            ? 'bg-[#1C1B18] text-white shadow-pill'
-                            : 'border border-[#E5E3DD] bg-white text-[#57554F] hover:border-[#C9C6BE] hover:text-[#1C1B18]',
+                            ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-fg)] shadow-pill'
+                            : 'bg-[var(--bg-subtle)] text-[var(--fg-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--fg-primary)]',
                         )}
                       >
                         {val}
@@ -310,7 +325,7 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
           {isFacilitator && (
             <form
               onSubmit={handleAddAxis}
-              className="no-print mt-4 flex flex-wrap gap-2 border-t border-[#EFECE6] pt-4"
+              className="no-print mt-3 flex flex-wrap gap-2 border-t border-[var(--border-hairline)] pt-3"
             >
               <Input
                 type="text"

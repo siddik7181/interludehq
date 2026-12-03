@@ -10,13 +10,17 @@ import {
   initRadarDoc,
   initRetroDoc,
   mergeCardsIntoGroup,
+  pickRandomIcebreakerSpeaker,
   readSnapshot,
   removeVote,
   renameGroup,
+  resetIcebreakerRound,
+  setIcebreakerQuestion,
   setRadarScore,
   setRotiScore,
   ungroupCard,
 } from './store';
+import { getAllIcebreakerQuestions, ICEBREAKER_QUESTION_COUNT } from './icebreakers';
 import { exportRadarCsv, exportRetroCsv, exportRetroMarkdown } from './export';
 import { RADAR_TEMPLATES, RETRO_TEMPLATES } from './templates';
 
@@ -95,5 +99,50 @@ describe('Retro Yjs model & exports', () => {
     expect(stats[0].max).toBe(5);
 
     expect(exportRadarCsv(snap)).toContain('Speed');
+  });
+
+  it('provides 2,000+ unique icebreaker questions and cycles spotlight speakers without repeats', () => {
+    const all = getAllIcebreakerQuestions();
+    expect(ICEBREAKER_QUESTION_COUNT).toBeGreaterThanOrEqual(2000);
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.every((q) => q.trim().endsWith('?'))).toBe(true);
+
+    const doc = new Y.Doc();
+    initRetroDoc(doc, {
+      title: 'Icebreaker Check',
+      columns: RETRO_TEMPLATES[0].columns,
+      facilitatorId: 'u1',
+    });
+
+    const initial = readSnapshot(doc);
+    expect(initial.step).toBe('icebreaker');
+    expect(initial.icebreaker.speakerId).toBeNull();
+    expect(initial.icebreaker.question.endsWith('?')).toBe(true);
+
+    const people = [
+      { id: 'u1', name: 'Alice', color: '#0ea5e9' },
+      { id: 'u2', name: 'Bob', color: '#10b981' },
+      { id: 'u3', name: 'Cara', color: '#f59e0b' },
+    ];
+
+    const firstRound = new Set<string>();
+    for (let i = 0; i < people.length; i++) {
+      const picked = pickRandomIcebreakerSpeaker(doc, people);
+      expect(picked).not.toBeNull();
+      firstRound.add(picked!.id);
+    }
+    expect(firstRound.size).toBe(3);
+
+    // Next pick starts a fresh round and does not immediately repeat the last speaker
+    const lastId = readSnapshot(doc).icebreaker.speakerId;
+    const nextRoundFirst = pickRandomIcebreakerSpeaker(doc, people);
+    expect(nextRoundFirst!.id).not.toBe(lastId);
+
+    setIcebreakerQuestion(doc, 'What is your favorite midnight snack?');
+    expect(readSnapshot(doc).icebreaker.question).toBe('What is your favorite midnight snack?');
+
+    resetIcebreakerRound(doc);
+    expect(readSnapshot(doc).icebreaker.speakerId).toBeNull();
+    expect(readSnapshot(doc).icebreaker.askedIds).toEqual([]);
   });
 });

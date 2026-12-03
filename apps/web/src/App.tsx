@@ -17,6 +17,7 @@ import { TopBar } from './components/TopBar';
 import { RetroBoard } from './components/RetroBoard';
 import { RadarBoard } from './components/RadarBoard';
 import { BaseTooltip, Button, Input, ModalDialog } from './components/ui/primitives';
+import { useTheme } from './lib/theme';
 
 function NamePromptModal({
   open,
@@ -113,7 +114,7 @@ function RoomView({
   };
 
   return (
-    <div className="min-h-screen bg-[#FBFBFA] text-[#1C1B18]">
+    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--fg-primary)] transition-colors duration-200">
       <NamePromptModal open={!user.name} initialName="" onSubmit={onSetName} />
 
       <TopBar
@@ -127,11 +128,11 @@ function RoomView({
 
       {!snapshot.initialized ? (
         <div className="mx-auto flex max-w-md flex-col items-center px-4 py-28 text-center">
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#E5E3DD] border-t-[#1C1B18]" />
-          <div className="mt-4 text-sm font-medium text-[#1C1B18]">
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--border-hairline)] border-t-[var(--fg-primary)]" />
+          <div className="mt-4 text-sm font-medium text-[var(--fg-primary)]">
             Syncing encrypted session…
           </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-[#6B6964]">
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--fg-secondary)]">
             Waiting for a teammate in this room to share the live state. If this is an old link,
             return home to start a fresh session.
           </p>
@@ -152,6 +153,7 @@ function RoomView({
 }
 
 export function App() {
+  const { isDark } = useTheme();
   const [user, setUser] = useState<LocalUser>(() => loadLocalUser());
   const [route, setRoute] = useState<ParsedRoomHash | null>(() =>
     parseRoomHash(window.location.hash),
@@ -187,12 +189,13 @@ export function App() {
   return (
     <BaseTooltip.Provider delay={250}>
       <Toaster
+        theme={isDark ? 'dark' : 'light'}
         position="bottom-center"
         toastOptions={{
           style: {
-            background: '#1C1B18',
-            color: '#FFFFFF',
-            border: '1px solid rgba(255,255,255,0.08)',
+            background: 'var(--accent-solid)',
+            color: 'var(--accent-solid-fg)',
+            border: '1px solid var(--border-hairline)',
             borderRadius: '12px',
             fontSize: '13px',
           },

@@ -3,6 +3,7 @@ import type {
   ActionItem,
   CardGroup,
   ColumnDef,
+  IcebreakerState,
   RadarAxis,
   RetroCard,
   RetroStep,
@@ -10,6 +11,7 @@ import type {
   RoomSnapshot,
   SessionMode,
 } from './types';
+import { getRandomIcebreakerQuestion } from './icebreakers';
 
 function makeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 9);
@@ -22,6 +24,14 @@ const DEFAULT_CONFIG: RoomConfig = {
   timerEndsAt: null,
   timerPausedMs: null,
   spotlightId: null,
+};
+
+const DEFAULT_ICEBREAKER: IcebreakerState = {
+  speakerId: null,
+  speakerName: null,
+  speakerColor: null,
+  question: 'What is a small thing that always makes your day better?',
+  askedIds: [],
 };
 
 export function initRetroDoc(
@@ -38,8 +48,12 @@ export function initRetroDoc(
     meta.set('initialized', true);
     meta.set('title', params.title.trim() || 'Sprint Retrospective');
     meta.set('mode', 'retro' satisfies SessionMode);
-    meta.set('step', 'comments' satisfies RetroStep);
+    meta.set('step', 'icebreaker' satisfies RetroStep);
     meta.set('facilitatorId', params.facilitatorId);
+    meta.set('icebreaker', {
+      ...DEFAULT_ICEBREAKER,
+      question: getRandomIcebreakerQuestion(),
+    } satisfies IcebreakerState);
     meta.set('config', {
       ...DEFAULT_CONFIG,
       maxVotes: params.maxVotes ?? DEFAULT_CONFIG.maxVotes,
@@ -123,12 +137,19 @@ export function readSnapshot(doc: Y.Doc): RoomSnapshot {
     radarScores[k] = { ...v };
   });
 
+  const rawIcebreaker = (meta.get('icebreaker') as Partial<IcebreakerState> | undefined) ?? {};
+
   return {
     initialized: Boolean(meta.get('initialized')),
     title: (meta.get('title') as string) || 'Untitled Session',
     mode: ((meta.get('mode') as SessionMode) || 'retro'),
     step: ((meta.get('step') as RetroStep) || 'comments'),
     facilitatorId: (meta.get('facilitatorId') as string) || '',
+    icebreaker: {
+      ...DEFAULT_ICEBREAKER,
+      ...rawIcebreaker,
+      askedIds: Array.isArray(rawIcebreaker.askedIds) ? rawIcebreaker.askedIds : [],
+    },
     config: { ...DEFAULT_CONFIG, ...rawConfig },
     columns: doc.getArray<ColumnDef>('columns').toArray(),
     cards,
@@ -143,6 +164,90 @@ export function readSnapshot(doc: Y.Doc): RoomSnapshot {
 
 export function setStep(doc: Y.Doc, step: RetroStep): void {
   doc.getMap<unknown>('meta').set('step', step);
+}
+
+function pickNextQuestion(current?: string): string {
+  return getRandomIcebreakerQuestion(current);
+}
+
+export function setIcebreakerQuestion(doc: Y.Doc, question: string): void {
+  const clean = question.trim();
+  if (!clean) return;
+  const snap = readSnapshot(doc);
+  doc.getMap<unknown>('meta').set('icebreaker', {
+    ...snap.icebreaker,
+    question: clean,
+  } satisfies IcebreakerState);
+}
+
+export function shuffleIcebreakerQuestion(doc: Y.Doc): void {
+  const snap = readSnapshot(doc);
+  doc.getMap<unknown>('meta').set('icebreaker', {
+    ...snap.icebreaker,
+    question: pickNextQuestion(snap.icebreaker.question),
+  } satisfies IcebreakerState);
+}
+
+export function pickIcebreakerSpeaker(
+  doc: Y.Doc,
+  person: { id: string; name: string; color: string },
+  options?: { newQuestion?: boolean },
+): void {
+  const snap = readSnapshot(doc);
+  const asked = new Set(snap.icebreaker.askedIds);
+  if (snap.icebreaker.speakerId) asked.add(snap.icebreaker.speakerId);
+  asked.add(person.id);
+
+  doc.getMap<unknown>('meta').set('icebreaker', {
+    speakerId: person.id,
+    speakerName: person.name,
+    speakerColor: person.color,
+    question: options?.newQuestion
+      ? pickNextQuestion(snap.icebreaker.question)
+      : snap.icebreaker.question,
+    askedIds: Array.from(asked),
+  } satisfies IcebreakerState);
+}
+
+export function pickRandomIcebreakerSpeaker(
+  doc: Y.Doc,
+  people: Array<{ id: string; name: string; color: string }>,
+): { id: string; name: string; color: string } | null {
+  if (people.length === 0) return null;
+  const snap = readSnapshot(doc);
+  const asked = new Set(snap.icebreaker.askedIds);
+  if (snap.icebreaker.speakerId) asked.add(snap.icebreaker.speakerId);
+
+  let pool = people.filter((p) => !asked.has(p.id));
+  let nextAsked = Array.from(asked);
+
+  // Everyone has had a turn — start a fresh round, avoiding repeating the immediate last speaker if possible
+  if (pool.length === 0) {
+    nextAsked = [];
+    pool = people.filter((p) => p.id !== snap.icebreaker.speakerId);
+    if (pool.length === 0) pool = people;
+  }
+
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  doc.getMap<unknown>('meta').set('icebreaker', {
+    speakerId: chosen.id,
+    speakerName: chosen.name,
+    speakerColor: chosen.color,
+    question: pickNextQuestion(snap.icebreaker.question),
+    askedIds: [...nextAsked, chosen.id],
+  } satisfies IcebreakerState);
+  return chosen;
+}
+
+export function resetIcebreakerRound(doc: Y.Doc): void {
+  const snap = readSnapshot(doc);
+  doc.getMap<unknown>('meta').set('icebreaker', {
+    speakerId: null,
+    speakerName: null,
+    speakerColor: null,
+    question: pickNextQuestion(snap.icebreaker.question),
+    askedIds: [],
+  } satisfies IcebreakerState);
 }
 
 export function setFacilitator(doc: Y.Doc, facilitatorId: string): void {

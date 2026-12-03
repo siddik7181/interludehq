@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { ArrowRight, Columns3, Lock, Plus, Radar, Trash2 } from 'lucide-react';
 import { RADAR_TEMPLATES, RETRO_TEMPLATES } from '../model/templates';
 import type { ColumnColor, ColumnDef, RadarAxis, SessionMode } from '../model/types';
-import { Button, Input, SelectMenu, type SelectOption } from './ui/primitives';
+import { Button, Input, SelectMenu, ThemeToggle, type SelectOption } from './ui/primitives';
 import { cn } from '../lib/cn';
 
 export interface CreateRoomPayload {
@@ -77,8 +77,17 @@ export function Landing({ onCreateRoom }: LandingProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#FBFBFA] px-4 py-12 sm:py-16">
-      <div className="mx-auto max-w-3xl">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--fg-primary)] transition-colors duration-200">
+      {/* Minimal Top Bar */}
+      <nav className="mx-auto flex max-w-4xl items-center justify-between px-6 py-4">
+        <div className="flex items-center gap-2 text-xs font-medium text-[var(--fg-secondary)]">
+          <Lock className="h-3.5 w-3.5 text-[var(--fg-primary)]" />
+          <span>E2E Encrypted · Open Source</span>
+        </div>
+        <ThemeToggle />
+      </nav>
+
+      <div className="mx-auto max-w-3xl px-6 pb-20 pt-6 sm:pt-10">
         {/* Minimal Editorial Hero */}
         <motion.header
           initial={{ opacity: 0, y: 8 }}
@@ -86,21 +95,17 @@ export function Landing({ onCreateRoom }: LandingProps) {
           transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           className="mb-10 text-center"
         >
-          <div className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-[#E9E7E2] bg-white px-3 py-1 text-[11px] font-medium text-[#6B6964] shadow-[0_1px_2px_rgba(28,27,24,0.03)]">
-            <Lock className="h-3 w-3 text-[#1C1B18]" />
-            Open Source · Human-Driven · E2E Encrypted
-          </div>
-          <h1 className="text-4xl font-semibold tracking-[-0.035em] text-[#1C1B18] sm:text-5xl">
+          <h1 className="text-4xl font-semibold tracking-[-0.035em] text-[var(--fg-primary)] sm:text-5xl">
             OpenRetro
           </h1>
-          <p className="mx-auto mt-3 max-w-md text-[15px] leading-relaxed text-[#6B6964]">
+          <p className="mx-auto mt-3 max-w-md text-[15px] leading-relaxed text-[var(--fg-secondary)]">
             Calm, live retrospectives and team health radars. Zero accounts, zero AI, zero paywalls.
           </p>
         </motion.header>
 
         {/* Apple-style Segmented Mode Switcher */}
-        <div className="mb-7 flex justify-center">
-          <div className="inline-flex rounded-xl border border-[#E9E7E2] bg-[#F3F2EE] p-1">
+        <div className="mb-10 flex justify-center">
+          <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-1 ring-1 ring-[var(--border-hairline)]">
             {(
               [
                 { id: 'retro', label: 'Retrospective', icon: Columns3 },
@@ -115,14 +120,16 @@ export function Landing({ onCreateRoom }: LandingProps) {
                   onClick={() => handleModeSwitch(id)}
                   className={cn(
                     'relative inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[13px] font-medium transition-colors',
-                    active ? 'text-[#1C1B18]' : 'text-[#6B6964] hover:text-[#1C1B18]',
+                    active
+                      ? 'text-[var(--fg-primary)]'
+                      : 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]',
                   )}
                 >
                   {active && (
                     <motion.span
                       layoutId="landing-mode-pill"
                       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                      className="shadow-pill absolute inset-0 rounded-lg bg-white"
+                      className="shadow-pill absolute inset-0 rounded-lg bg-[var(--bg-elevated)]"
                     />
                   )}
                   <Icon className="relative z-10 h-3.5 w-3.5" />
@@ -133,15 +140,11 @@ export function Landing({ onCreateRoom }: LandingProps) {
           </div>
         </div>
 
-        {/* Workspace Setup Card */}
-        <motion.form
-          layout
-          onSubmit={handleSubmit}
-          className="shadow-card rounded-2xl border border-[#E9E7E2] bg-white p-6 sm:p-7"
-        >
-          <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        {/* Clean Borderless Notion-style Workspace Setup */}
+        <motion.form layout onSubmit={handleSubmit} className="space-y-8">
+          <div className="grid gap-4 sm:grid-cols-3">
             <div className={mode === 'retro' ? 'sm:col-span-2' : 'sm:col-span-3'}>
-              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--fg-muted)]">
                 Session title
               </label>
               <Input
@@ -155,7 +158,7 @@ export function Landing({ onCreateRoom }: LandingProps) {
 
             {mode === 'retro' && (
               <div>
-                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--fg-muted)]">
                   Votes per person
                 </label>
                 <Input
@@ -174,11 +177,11 @@ export function Landing({ onCreateRoom }: LandingProps) {
 
           {mode === 'retro' ? (
             <>
-              <div className="mb-6">
-                <label className="mb-2 block text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+              <section>
+                <label className="mb-2.5 block text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--fg-muted)]">
                   Template
                 </label>
-                <div className="grid gap-2 sm:grid-cols-3">
+                <div className="grid gap-2.5 sm:grid-cols-3">
                   {RETRO_TEMPLATES.map((tpl) => {
                     const selected = selectedRetroId === tpl.id;
                     return (
@@ -187,14 +190,14 @@ export function Landing({ onCreateRoom }: LandingProps) {
                         type="button"
                         onClick={() => handleSelectRetroTemplate(tpl.id)}
                         className={cn(
-                          'group rounded-xl border p-3.5 text-left transition-all duration-150',
+                          'group rounded-2xl p-4 text-left transition-all duration-150',
                           selected
-                            ? 'border-[#1C1B18] bg-[#FBFBFA] shadow-[0_0_0_1px_#1C1B18]'
-                            : 'border-[#EAE8E3] bg-white hover:border-[#D4D1C9] hover:bg-[#FBFBFA]',
+                            ? 'bg-[var(--bg-elevated)] shadow-card ring-1 ring-[var(--fg-primary)]/45'
+                            : 'bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)]',
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[13px] font-semibold tracking-[-0.01em] text-[#1C1B18]">
+                          <span className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--fg-primary)]">
                             {tpl.name}
                           </span>
                           <span className="flex gap-1">
@@ -206,18 +209,18 @@ export function Landing({ onCreateRoom }: LandingProps) {
                             ))}
                           </span>
                         </div>
-                        <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#6B6964]">
+                        <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed text-[var(--fg-secondary)]">
                           {tpl.description}
                         </p>
                       </button>
                     );
                   })}
                 </div>
-              </div>
+              </section>
 
-              <div className="mb-6">
-                <div className="mb-2 flex items-center justify-between">
-                  <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+              <section className="border-t border-[var(--border-hairline)] pt-6">
+                <div className="mb-3 flex items-center justify-between">
+                  <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--fg-muted)]">
                     Columns ({columns.length})
                   </label>
                   <Button
@@ -239,14 +242,14 @@ export function Landing({ onCreateRoom }: LandingProps) {
                     Add column
                   </Button>
                 </div>
-                <div className="space-y-2">
+                <div className="divide-y divide-[var(--border-hairline)] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50">
                   {columns.map((col, idx) => (
                     <div
                       key={idx}
-                      className="flex flex-wrap items-center gap-2 rounded-xl border border-[#EFECE6] bg-[#FBFBFA] p-2 sm:flex-nowrap"
+                      className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:flex-nowrap"
                     >
                       <span
-                        className={cn('ml-1 h-2.5 w-2.5 shrink-0 rounded-full', SWATCH_DOT[col.color])}
+                        className={cn('h-2.5 w-2.5 shrink-0 rounded-full', SWATCH_DOT[col.color])}
                       />
                       <Input
                         type="text"
@@ -257,7 +260,7 @@ export function Landing({ onCreateRoom }: LandingProps) {
                           setColumns(next);
                         }}
                         placeholder="Column title"
-                        className="h-8 sm:w-40"
+                        className="h-8 border-transparent bg-transparent px-2 font-medium hover:bg-[var(--bg-elevated)] focus:border-[var(--border-strong)] focus:bg-[var(--bg-elevated)] sm:w-40"
                       />
                       <Input
                         type="text"
@@ -268,7 +271,7 @@ export function Landing({ onCreateRoom }: LandingProps) {
                           setColumns(next);
                         }}
                         placeholder="Prompt question (optional)"
-                        className="h-8 flex-1"
+                        className="h-8 flex-1 border-transparent bg-transparent px-2 text-[var(--fg-secondary)] hover:bg-[var(--bg-elevated)] focus:border-[var(--border-strong)] focus:bg-[var(--bg-elevated)] focus:text-[var(--fg-primary)]"
                       />
                       <SelectMenu
                         ariaLabel="Column color"
@@ -283,11 +286,11 @@ export function Landing({ onCreateRoom }: LandingProps) {
                       {columns.length > 1 && (
                         <Button
                           type="button"
-                          variant="danger"
+                          variant="ghost"
                           size="xs"
                           onClick={() => setColumns(columns.filter((_, i) => i !== idx))}
                           title="Remove column"
-                          className="h-8 w-8 p-0"
+                          className="h-8 w-8 p-0 text-[var(--fg-muted)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger-fg)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -295,15 +298,15 @@ export function Landing({ onCreateRoom }: LandingProps) {
                     </div>
                   ))}
                 </div>
-              </div>
+              </section>
             </>
           ) : (
             <>
-              <div className="mb-6">
-                <label className="mb-2 block text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+              <section>
+                <label className="mb-2.5 block text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--fg-muted)]">
                   Radar Preset
                 </label>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-2.5 sm:grid-cols-2">
                   {RADAR_TEMPLATES.map((tpl) => {
                     const selected = selectedRadarId === tpl.id;
                     return (
@@ -312,27 +315,27 @@ export function Landing({ onCreateRoom }: LandingProps) {
                         type="button"
                         onClick={() => handleSelectRadarTemplate(tpl.id)}
                         className={cn(
-                          'rounded-xl border p-3.5 text-left transition-all duration-150',
+                          'rounded-2xl p-4 text-left transition-all duration-150',
                           selected
-                            ? 'border-[#1C1B18] bg-[#FBFBFA] shadow-[0_0_0_1px_#1C1B18]'
-                            : 'border-[#EAE8E3] bg-white hover:border-[#D4D1C9] hover:bg-[#FBFBFA]',
+                            ? 'bg-[var(--bg-elevated)] shadow-card ring-1 ring-[var(--fg-primary)]/45'
+                            : 'bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)]',
                         )}
                       >
-                        <div className="text-[13px] font-semibold tracking-[-0.01em] text-[#1C1B18]">
+                        <div className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--fg-primary)]">
                           {tpl.name}
                         </div>
-                        <p className="mt-1 text-[11px] leading-relaxed text-[#6B6964]">
+                        <p className="mt-1.5 text-[11.5px] leading-relaxed text-[var(--fg-secondary)]">
                           {tpl.description}
                         </p>
                       </button>
                     );
                   })}
                 </div>
-              </div>
+              </section>
 
-              <div className="mb-6">
-                <div className="mb-2 flex items-center justify-between">
-                  <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+              <section className="border-t border-[var(--border-hairline)] pt-6">
+                <div className="mb-3 flex items-center justify-between">
+                  <label className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--fg-muted)]">
                     Dimensions ({axes.length}, min 3)
                   </label>
                   <Button
@@ -347,11 +350,11 @@ export function Landing({ onCreateRoom }: LandingProps) {
                     Add dimension
                   </Button>
                 </div>
-                <div className="space-y-2">
+                <div className="divide-y divide-[var(--border-hairline)] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50">
                   {axes.map((ax, idx) => (
                     <div
                       key={idx}
-                      className="flex flex-wrap items-center gap-2 rounded-xl border border-[#EFECE6] bg-[#FBFBFA] p-2 sm:flex-nowrap"
+                      className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:flex-nowrap"
                     >
                       <Input
                         type="text"
@@ -362,7 +365,7 @@ export function Landing({ onCreateRoom }: LandingProps) {
                           setAxes(next);
                         }}
                         placeholder="Dimension name"
-                        className="h-8 sm:w-44"
+                        className="h-8 border-transparent bg-transparent px-2 font-medium hover:bg-[var(--bg-elevated)] focus:border-[var(--border-strong)] focus:bg-[var(--bg-elevated)] sm:w-44"
                       />
                       <Input
                         type="text"
@@ -373,16 +376,16 @@ export function Landing({ onCreateRoom }: LandingProps) {
                           setAxes(next);
                         }}
                         placeholder="Short description"
-                        className="h-8 flex-1"
+                        className="h-8 flex-1 border-transparent bg-transparent px-2 text-[var(--fg-secondary)] hover:bg-[var(--bg-elevated)] focus:border-[var(--border-strong)] focus:bg-[var(--bg-elevated)] focus:text-[var(--fg-primary)]"
                       />
                       {axes.length > 3 && (
                         <Button
                           type="button"
-                          variant="danger"
+                          variant="ghost"
                           size="xs"
                           onClick={() => setAxes(axes.filter((_, i) => i !== idx))}
                           title="Remove dimension"
-                          className="h-8 w-8 p-0"
+                          className="h-8 w-8 p-0 text-[var(--fg-muted)] hover:bg-[var(--danger-bg)] hover:text-[var(--danger-fg)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -390,13 +393,13 @@ export function Landing({ onCreateRoom }: LandingProps) {
                     </div>
                   ))}
                 </div>
-              </div>
+              </section>
             </>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EFECE6] pt-5">
-            <p className="text-xs text-[#9A9891]">
-              End-to-end encrypted in your browser. The key never leaves your URL fragment.
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-6">
+            <p className="text-xs text-[var(--fg-muted)]">
+              Encrypted in your browser. The key never leaves your URL fragment.
             </p>
             <Button type="submit" variant="primary" size="md">
               Start Live Session

@@ -25,7 +25,7 @@ import {
 } from '../model/store';
 import { RETRO_STEPS, type Participant, type RetroStep, type RoomSnapshot } from '../model/types';
 import type { ConnectionStatus } from '../sync/provider';
-import { Button, PopoverMenu, Tip } from './ui/primitives';
+import { Button, PopoverMenu, ThemeToggle, Tip } from './ui/primitives';
 import { cn } from '../lib/cn';
 
 interface TopBarProps {
@@ -89,45 +89,45 @@ export function TopBar({
         : 'bg-[#C94A3F]';
 
   return (
-    <header className="no-print sticky top-0 z-20 border-b border-[#E9E7E2] bg-[#FBFBFA]/85 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+    <header className="no-print sticky top-0 z-20 border-b border-[var(--border-hairline)] bg-[var(--bg-glass)] backdrop-blur-xl">
+      <div className="mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-2.5 sm:px-6">
         {/* Session Title & Connection Indicator */}
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Tip label={`Relay: ${status} · E2E Encrypted`}>
-            <span className="flex h-6 w-6 items-center justify-center rounded-lg border border-[#E9E7E2] bg-white">
+            <span className="flex h-2.5 w-2.5 shrink-0 items-center justify-center">
               <span className={cn('h-2 w-2 rounded-full', statusColor)} />
             </span>
           </Tip>
-          <div>
-            <h1 className="text-[14px] font-semibold tracking-[-0.015em] text-[#1C1B18]">
-              {snapshot.title}
-            </h1>
-            <div className="text-[11px] text-[#9A9891]">
-              {snapshot.mode === 'retro' ? 'Live Retrospective' : 'Team Health Radar'}
-            </div>
-          </div>
+          <h1 className="truncate text-[14px] font-semibold tracking-[-0.015em] text-[var(--fg-primary)]">
+            {snapshot.title}
+          </h1>
         </div>
 
         {/* Synced Timer Pill */}
         <div
           className={cn(
-            'flex items-center gap-1 rounded-xl border px-2.5 py-1 transition-colors',
+            'flex items-center gap-1 rounded-full border px-3 py-1 transition-colors',
             isExpired
-              ? 'border-[#F4D0CB] bg-[#FDF0EE]'
-              : 'border-[#E9E7E2] bg-white shadow-[0_1px_1px_rgba(28,27,24,0.03)]',
+              ? 'border-[var(--danger-border)] bg-[var(--danger-bg)]'
+              : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]',
           )}
         >
-          <Timer className={cn('h-3.5 w-3.5', isExpired ? 'text-[#9F2D24]' : 'text-[#9A9891]')} />
+          <Timer
+            className={cn(
+              'h-3.5 w-3.5',
+              isExpired ? 'text-[var(--danger-fg)]' : 'text-[var(--fg-muted)]',
+            )}
+          />
           <span
             className={cn(
-              'px-1 font-mono text-[13px] font-medium tabular-nums',
-              isExpired ? 'text-[#9F2D24]' : 'text-[#1C1B18]',
+              'px-1 font-mono text-[12px] font-medium tabular-nums',
+              isExpired ? 'text-[var(--danger-fg)]' : 'text-[var(--fg-primary)]',
             )}
           >
             {remainingMs !== null ? formatMs(remainingMs) : '05:00'}
           </span>
           {isFacilitator && (
-            <div className="ml-0.5 flex items-center gap-0.5 border-l border-[#EFECE6] pl-1">
+            <div className="ml-0.5 flex items-center gap-0.5 border-l border-[var(--border-hairline)] pl-1">
               <Tip label={isRunning ? 'Pause timer' : 'Start 5m timer'}>
                 <button
                   type="button"
@@ -138,16 +138,16 @@ export function TopBar({
                         ? resumeTimer(doc)
                         : startTimer(doc, 5 * 60_000)
                   }
-                  className="flex h-6 w-6 items-center justify-center rounded-md text-[#1C1B18] transition hover:bg-[#F3F2EE]"
+                  className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--fg-primary)] transition hover:bg-[var(--bg-hover)]"
                 >
-                  {isRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                  {isRunning ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
                 </button>
               </Tip>
               <Tip label="Add 1 minute">
                 <button
                   type="button"
                   onClick={() => addTimerMinute(doc)}
-                  className="flex h-6 items-center rounded-md px-1.5 text-[11px] font-medium text-[#6B6964] transition hover:bg-[#F3F2EE] hover:text-[#1C1B18]"
+                  className="flex h-5 items-center rounded-full px-1.5 text-[11px] font-medium text-[var(--fg-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--fg-primary)]"
                 >
                   <Plus className="h-2.5 w-2.5" />1m
                 </button>
@@ -156,9 +156,9 @@ export function TopBar({
                 <button
                   type="button"
                   onClick={() => resetTimer(doc)}
-                  className="flex h-6 w-6 items-center justify-center rounded-md text-[#9A9891] transition hover:bg-[#F3F2EE] hover:text-[#1C1B18]"
+                  className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--fg-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--fg-primary)]"
                 >
-                  <RotateCcw className="h-3 w-3" />
+                  <RotateCcw className="h-2.5 w-2.5" />
                 </button>
               </Tip>
             </div>
@@ -166,31 +166,31 @@ export function TopBar({
         </div>
 
         {/* Presence Popover & Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-end gap-1.5">
           <PopoverMenu
             trigger={
               <button
                 type="button"
-                className="flex items-center gap-2 rounded-xl border border-[#E9E7E2] bg-white px-2 py-1 transition hover:bg-[#F5F4F1]"
+                className="flex items-center gap-1.5 rounded-lg px-2 py-1 transition hover:bg-[var(--bg-hover)]"
               >
                 <div className="flex -space-x-1.5">
-                  {participants.slice(0, 5).map((p) => (
+                  {participants.slice(0, 4).map((p) => (
                     <span
                       key={p.clientId}
                       style={{ backgroundColor: p.color }}
-                      className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold text-white ring-2 ring-white"
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold text-white ring-2 ring-[var(--bg-canvas)]"
                     >
                       {p.name.slice(0, 2).toUpperCase()}
                     </span>
                   ))}
                 </div>
-                <span className="pr-1 text-xs font-medium tabular-nums text-[#6B6964]">
+                <span className="text-xs font-medium tabular-nums text-[var(--fg-secondary)]">
                   {participants.length}
                 </span>
               </button>
             }
           >
-            <div className="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[#9A9891]">
+            <div className="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--fg-muted)]">
               <Users className="mr-1 inline h-3 w-3" />
               In this room ({participants.length})
             </div>
@@ -200,7 +200,7 @@ export function TopBar({
                 return (
                   <div
                     key={p.clientId}
-                    className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-[#F5F4F1]"
+                    className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
                   >
                     <div className="flex items-center gap-2">
                       <span
@@ -209,15 +209,15 @@ export function TopBar({
                       >
                         {p.name.slice(0, 2).toUpperCase()}
                       </span>
-                      <span className="font-medium text-[#1C1B18]">
+                      <span className="font-medium text-[var(--fg-primary)]">
                         {p.name}
                         {p.id === currentUserId && (
-                          <span className="ml-1 text-[#9A9891]">(you)</span>
+                          <span className="ml-1 text-[var(--fg-muted)]">(you)</span>
                         )}
                       </span>
                     </div>
                     {isFac ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] font-medium text-[#8E5511]">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[var(--tag-amber-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--tag-amber-fg)]">
                         <Crown className="h-2.5 w-2.5" />
                         Host
                       </span>
@@ -229,7 +229,7 @@ export function TopBar({
                             setFacilitator(doc, p.id);
                             toast.success(`${p.name} is now facilitator`);
                           }}
-                          className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[#6B6964] hover:bg-[#E9E7E2] hover:text-[#1C1B18]"
+                          className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[var(--fg-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--fg-primary)]"
                         >
                           Make host
                         </button>
@@ -240,14 +240,14 @@ export function TopBar({
               })}
             </div>
             {!isFacilitator && (
-              <div className="mt-1.5 border-t border-[#EFECE6] pt-1.5">
+              <div className="mt-1.5 border-t border-[var(--border-hairline)] pt-1.5">
                 <button
                   type="button"
                   onClick={() => {
                     setFacilitator(doc, currentUserId);
                     toast.success('You are now the facilitator');
                   }}
-                  className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[#1C1B18] hover:bg-[#F5F4F1]"
+                  className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[var(--fg-primary)] hover:bg-[var(--bg-hover)]"
                 >
                   Take over facilitator
                 </button>
@@ -259,15 +259,17 @@ export function TopBar({
             {copied ? (
               <>
                 <Check className="h-3.5 w-3.5 text-[#2E8B57]" />
-                Copied
+                <span className="hidden sm:inline">Copied</span>
               </>
             ) : (
               <>
-                <Link2 className="h-3.5 w-3.5 text-[#6B6964]" />
-                Share
+                <Link2 className="h-3.5 w-3.5 text-[var(--fg-secondary)]" />
+                <span className="hidden sm:inline">Share</span>
               </>
             )}
           </Button>
+
+          <ThemeToggle />
 
           <Tip label="Leave session">
             <Button variant="ghost" size="sm" onClick={onLeave} className="w-8 px-0">
@@ -277,11 +279,11 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Animated Apple-style Segmented Stepper */}
+      {/* Centered Apple-style Segmented Stepper */}
       {snapshot.mode === 'retro' && (
-        <div className="border-t border-[#EFECE6] bg-[#F5F4F1]/70">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 overflow-x-auto px-4 py-1.5 sm:px-6">
-            <div className="inline-flex items-center gap-0.5 rounded-xl bg-[#EAE8E3]/70 p-0.5">
+        <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/65">
+          <div className="mx-auto flex max-w-7xl items-center justify-center gap-3 overflow-x-auto px-4 py-1.5 sm:px-6">
+            <div className="inline-flex items-center gap-0.5 rounded-xl bg-[var(--bg-muted)]/75 p-0.5">
               {RETRO_STEPS.map((s, idx) => {
                 const active = snapshot.step === s.id;
                 return (
@@ -293,25 +295,25 @@ export function TopBar({
                     className={cn(
                       'relative inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition-colors',
                       active
-                        ? 'text-[#1C1B18]'
+                        ? 'text-[var(--fg-primary)]'
                         : isFacilitator
-                          ? 'text-[#6B6964] hover:text-[#1C1B18]'
-                          : 'cursor-default text-[#9A9891]',
+                          ? 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'
+                          : 'cursor-default text-[var(--fg-muted)]',
                     )}
                   >
                     {active && (
                       <motion.span
                         layoutId="retro-step-pill"
                         transition={{ type: 'spring', stiffness: 450, damping: 36 }}
-                        className="shadow-pill absolute inset-0 rounded-lg bg-white"
+                        className="shadow-pill absolute inset-0 rounded-lg bg-[var(--bg-elevated)]"
                       />
                     )}
                     <span
                       className={cn(
                         'relative z-10 flex h-4 w-4 items-center justify-center rounded-full text-[10px] tabular-nums',
                         active
-                          ? 'bg-[#1C1B18] text-white'
-                          : 'bg-[#DFDDD6] text-[#6B6964]',
+                          ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-fg)]'
+                          : 'bg-[var(--border-hairline)] text-[var(--fg-secondary)]',
                       )}
                     >
                       {idx + 1}
@@ -329,7 +331,7 @@ export function TopBar({
                   setFacilitator(doc, currentUserId);
                   toast.success('You are now the facilitator');
                 }}
-                className="shrink-0 text-[11px] font-medium text-[#6B6964] underline decoration-[#D4D1C9] underline-offset-4 hover:text-[#1C1B18]"
+                className="shrink-0 text-[11px] font-medium text-[var(--fg-secondary)] underline decoration-[var(--border-strong)] underline-offset-4 hover:text-[var(--fg-primary)]"
               >
                 Take over host
               </button>

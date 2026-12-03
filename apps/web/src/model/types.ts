@@ -1,14 +1,23 @@
 export type SessionMode = 'retro' | 'radar';
 
-export type RetroStep = 'comments' | 'group' | 'vote' | 'discuss' | 'close';
+export type RetroStep = 'icebreaker' | 'comments' | 'group' | 'vote' | 'discuss' | 'close';
 
 export const RETRO_STEPS: { id: RetroStep; label: string }[] = [
+  { id: 'icebreaker', label: 'Icebreaker' },
   { id: 'comments', label: 'Comments' },
   { id: 'group', label: 'Group' },
   { id: 'vote', label: 'Vote' },
   { id: 'discuss', label: 'Action Plan' },
   { id: 'close', label: 'Close' },
 ];
+
+export interface IcebreakerState {
+  speakerId: string | null;
+  speakerName: string | null;
+  speakerColor: string | null;
+  question: string;
+  askedIds: string[];
+}
 
 export type ColumnColor = 'emerald' | 'rose' | 'amber' | 'sky' | 'violet' | 'slate';
 
@@ -71,6 +80,7 @@ export interface RoomSnapshot {
   mode: SessionMode;
   step: RetroStep;
   facilitatorId: string;
+  icebreaker: IcebreakerState;
   config: RoomConfig;
   columns: ColumnDef[];
   cards: RetroCard[];
