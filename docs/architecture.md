@@ -28,7 +28,7 @@ A pure static WebRTC P2P app (`trystero` / `y-webrtc`) can fail on ~10–15% of 
 
 - **Blind WSS Relay on Cloudflare Workers Free Tier (`apps/relay`, Production Default via `VITE_RELAY_URL`)**: Routes AES-256-GCM encrypted binary frames over `wss://` port 443 through a stateless Cloudflare Worker + SQLite-backed Durable Object (`RetroRoom`, `new_sqlite_classes`) using WebSocket Hibernation, edge `ping → pong` auto-response ($0 idle wake), optional `ALLOWED_ORIGINS` enforcement, and 100 peers/room isolation.
 - **Zero-Server P2P Fallback**: When `VITE_RELAY_URL` is not set and the app is not on `localhost`, `EncryptedYjsProvider` falls back to direct encrypted **WebRTC DataChannels** (`trystero` signaling over public Nostr WSS relays with `password: keyString`) plus `BroadcastChannel` for instant same-browser multi-tab sync.
-- **Room URL**: `/#/room/<roomId>#<base64url-aes256-key>` — the `#<key>` URL fragment is never sent to GitHub Pages or the Cloudflare relay.
+- **Room URL**: `/#/room/<roomId>#<base64url-aes256-key>` — the `#<key>` URL fragment is never sent to Cloudflare Pages or the Cloudflare relay.
 - **Refresh Resilience**: 400ms debounced `Y.Doc` binary backup in `sessionStorage` while the tab is open, plus bidirectional state push on reconnect/reload, cleared on Leave or tab close.
 
 ## Shared Yjs Document Schema (`Y.Doc`)

@@ -1,6 +1,6 @@
 # Interlude — End-to-End Architecture & Interactive Flow Guide
 
-> **Live App:** [https://siddik7181.github.io/retro/](https://siddik7181.github.io/retro/)  
+> **Live App:** [https://interludehq.pages.dev/](https://interludehq.pages.dev/)  
 > **Live Relay (Blind E2EE WSS):** Cloudflare Workers + Durable Objects (`apps/relay`, $0 Free Tier)  
 > **Design Philosophy:** 100% free · 100% human (zero AI) · zero accounts · zero database · end-to-end encrypted · $0 hosting.
 
@@ -90,7 +90,7 @@ sequenceDiagram
     autonumber
     actor Host as Host Browser
     participant Crypto as Web Crypto API
-    participant CDN as GitHub Pages CDN
+    participant CDN as Cloudflare Pages CDN
     actor Guest as Teammate Browser
 
     Host->>Crypto: crypto.getRandomValues(9 bytes)
@@ -102,7 +102,7 @@ sequenceDiagram
     Note over Host,Guest: Host shares full URL out-of-band (Slack, Zoom, etc.)
 
     Guest->>CDN: HTTPS GET /retro/<br/>(URL fragment #/room/...#key STRIPPED by browser!)
-    Note right of CDN: GitHub Pages & Cloudflare NEVER see<br/>the #{key} encryption fragment
+    Note right of CDN: Cloudflare Pages & Relay NEVER see<br/>the #{key} encryption fragment
     CDN-->>Guest: Static index.html + JS + CSS bundle
 
     Guest->>Guest: parseRoomHash(window.location.hash)
@@ -116,7 +116,7 @@ sequenceDiagram
 - **`roomId` (`generateRoomId`)**: `9` CSPRNG bytes → `12` URL-safe base64 characters (`~4.7 × 10²¹` combinations). Validated by `/^[a-zA-Z0-9_-]{6,64}$/` on both client and Worker.
 - **`keyString` (`generateRoomKey`)**: `32` CSPRNG bytes → `43` URL-safe base64 characters (`256`-bit key). Validated to decode to exactly `32` raw bytes before importing.
 - **Non-extractable key**: `crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])` sets `extractable: false`, preventing script code from re-exporting the key object once imported.
-- **RFC 3986 Fragment Guarantee**: Everything starting at `#` in `https://siddik7181.github.io/retro/#/room/<roomId>#<key>` is a client-side fragment. Browsers never include fragments in HTTP `GET` requests, WebSocket upgrade URLs, CDN logs, or `Referer` headers. The Cloudflare relay only ever sees `/ws/<roomId>` — never `<key>`.
+- **RFC 3986 Fragment Guarantee**: Everything starting at `#` in `https://interludehq.pages.dev/#/room/<roomId>#<key>` is a client-side fragment. Browsers never include fragments in HTTP `GET` requests, WebSocket upgrade URLs, CDN logs, or `Referer` headers. The Cloudflare relay only ever sees `/ws/<roomId>` — never `<key>`.
 
 </details>
 
@@ -199,7 +199,7 @@ With `apps/relay` deployed on Cloudflare Workers:
 
 ```mermaid
 flowchart TB
-    Client["Browser on https://siddik7181.github.io/retro/<br/>GET wss://interlude-relay.&lt;sub&gt;.workers.dev/ws/&lt;roomId&gt;"] --> Worker["Cloudflare Worker fetch()<br/>(runs at nearest global edge PoP)"]
+    Client["Browser on https://interludehq.pages.dev/<br/>GET wss://interlude-relay.&lt;sub&gt;.workers.dev/ws/&lt;roomId&gt;"] --> Worker["Cloudflare Worker fetch()<br/>(runs at nearest global edge PoP)"]
 
     Worker --> Health{"Path === /health?"}
     Health -- "Yes" --> Ok200["200 'ok'<br/>Access-Control-Allow-Origin: *"]
@@ -352,7 +352,7 @@ sequenceDiagram
     participant Relay as Cloudflare RetroRoom DO<br/>(Blind Binary Fan-Out)
     participant Joiner as Bob (New Joiner · Empty Y.Doc)
 
-    Joiner->>Relay: WSS Upgrade /ws/{roomId} (Origin: https://siddik7181.github.io)
+    Joiner->>Relay: WSS Upgrade /ws/{roomId} (Origin: https://interludehq.pages.dev)
     Relay-->>Joiner: 101 Switching Protocols
 
     Note over Joiner: ws.onopen → sendInitialSync()
@@ -413,7 +413,7 @@ Because browsers must know the WebSocket endpoint to connect, `VITE_RELAY_URL` (
 | **Reading or tampering with room contents** | **Blocked** | End-to-end AES-256-GCM encryption; the `#<key>` URL fragment never leaves browsers. The relay sees only ciphertext and stores nothing. |
 | **Cloudflare account takeover / leaked tokens** | **Blocked** | No Cloudflare credentials or tokens exist in the repo or frontend JS. Relay deploys via local `wrangler` OAuth or private CI secrets. |
 | **Surprise cloud bill from spam/traffic spikes** | **Blocked** | Cloudflare Workers Free Tier enforces hard daily caps with no billing card attached. |
-| **Third-party websites piggybacking on your relay** | **Blocked** | `ALLOWED_ORIGINS` Worker secret (e.g. `https://siddik7181.github.io`) checked in `fetch()` before waking any Durable Object. Browsers lock `Origin` so page JS cannot forge it; mismatches get `403 Forbidden`. |
+| **Third-party websites piggybacking on your relay** | **Blocked** | `ALLOWED_ORIGINS` Worker secret (e.g. `https://interludehq.pages.dev`) checked in `fetch()` before waking any Durable Object. Browsers lock `Origin` so page JS cannot forge it; mismatches get `403 Forbidden`. |
 | **Oversized payload / room flooding** | **Capped** | `MAX_FRAME_BYTES = 256 KB`, `MAX_PEERS_PER_ROOM = 100`, strict `ROOM_ID_RE`, and Cloudflare L3/L4/L7 DDoS protection. |
 | **Targeted non-browser script spoofing `Origin`** | *Mitigable* | Optional next layers if ever needed: per-socket frame rate limiting inside `RetroRoom`, free invisible **Cloudflare Turnstile** (`siteverify`) before WS upgrade, or a custom domain with Cloudflare Bot Fight Mode / WAF rules. |
 
@@ -517,16 +517,14 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    Code["Push to main"] --> GHActions["GitHub Actions<br/>.github/workflows/pages.yml"]
-    GHVars["GitHub Repo Variable<br/>vars.VITE_RELAY_URL"] --> GHActions
-    GHActions --> Build["npm run build -w apps/web<br/>(bakes wss:// relay URL)"]
-    Build --> GHPages["GitHub Pages ($0)<br/>https://siddik7181.github.io/retro/"]
+    Code["apps/web"] --> Build["npm run build -w apps/web<br/>(bakes VITE_RELAY_URL wss:// endpoint)"]
+    Build --> CFPages["Cloudflare Pages ($0)<br/>https://interludehq.pages.dev/"]
 
     RelayCode["apps/relay"] --> Wrangler["npx wrangler deploy"]
     CFSecret["Cloudflare Worker Secret<br/>ALLOWED_ORIGINS"] --> CFEdge
     Wrangler --> CFEdge["Cloudflare Workers Free Tier ($0)<br/>RetroRoom SQLite Durable Object"]
 
-    GHPages -. "wss:// :443 (AES-256-GCM)" .-> CFEdge
+    CFPages -. "wss:// :443 (AES-256-GCM)" .-> CFEdge
 ```
 
 <details>
@@ -572,4 +570,4 @@ flowchart LR
 | [`apps/web/src/components/RadarBoard.tsx`](../apps/web/src/components/RadarBoard.tsx) | Live Team Radar scoring controls and inline SVG spider chart |
 | [`apps/relay/src/index.ts`](../apps/relay/src/index.ts) | Stateless Cloudflare Worker + `RetroRoom` Hibernatable WebSocket Durable Object with `ALLOWED_ORIGINS` & zero-wake `ping/pong` |
 | [`apps/relay/wrangler.jsonc`](../apps/relay/wrangler.jsonc) | Cloudflare Workers Free Tier config (`new_sqlite_classes: ["RetroRoom"]`) |
-| [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) | GitHub Pages build & deploy pipeline injecting `vars.VITE_RELAY_URL` |
+| [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) | Cloudflare Workers + Cloudflare Pages build & deploy pipeline |

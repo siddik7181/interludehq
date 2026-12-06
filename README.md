@@ -26,7 +26,7 @@ No accounts. No AI. No paywalls. No database. Runs at **$0/month** on Cloudflare
 - **[End-to-End Interactive Flow & Deep Dive (`docs/how-it-works.md`)](docs/how-it-works.md)** — full Mermaid architecture & sequence diagrams, encryption wire format, WebRTC P2P sync, host/voting rules, and source map.
 - [`docs/architecture.md`](docs/architecture.md) · [`docs/implementation-plan.md`](docs/implementation-plan.md)
 
-- **Zero-server P2P by default (GitHub Pages)**: When `VITE_RELAY_URL` is not set, browsers connect directly via encrypted **WebRTC DataChannels** (signaling over public Nostr WSS relays via `trystero`) plus `BroadcastChannel` for instant same-browser multi-tab sync. No backend required.
+- **Zero-server P2P fallback (Static hosting)**: When `VITE_RELAY_URL` is not set, browsers connect directly via encrypted **WebRTC DataChannels** (signaling over public Nostr WSS relays via `trystero`) plus `BroadcastChannel` for instant same-browser multi-tab sync. No backend required.
 - **Optional Cloudflare Relay** (for strict corporate VPNs/firewalls that block UDP): Set `VITE_RELAY_URL` to route the same AES-GCM binary frames over WSS `:443` through `apps/relay` (~70 lines, Cloudflare Workers Free Tier).
 
 - `apps/web` — React 19 + TypeScript + Vite + Tailwind CSS v4 + Yjs CRDT + Web Crypto AES-GCM + Trystero WebRTC P2P.
