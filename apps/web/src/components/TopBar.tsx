@@ -55,7 +55,7 @@ export function TopBar({
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const isFacilitator =
-    !snapshot.facilitatorId || snapshot.facilitatorId === currentUserId;
+    Boolean(snapshot.facilitatorId) && snapshot.facilitatorId === currentUserId;
 
   useEffect(() => {
     if (!snapshot.config.timerEndsAt) return;
@@ -226,8 +226,9 @@ export function TopBar({
                         <button
                           type="button"
                           onClick={() => {
-                            setFacilitator(doc, p.id);
-                            toast.success(`${p.name} is now facilitator`);
+                            if (setFacilitator(doc, p.id, currentUserId)) {
+                              toast.success(`${p.name} is now host`);
+                            }
                           }}
                           className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[var(--fg-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--fg-primary)]"
                         >
@@ -239,20 +240,6 @@ export function TopBar({
                 );
               })}
             </div>
-            {!isFacilitator && (
-              <div className="mt-1.5 border-t border-[var(--border-hairline)] pt-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFacilitator(doc, currentUserId);
-                    toast.success('You are now the facilitator');
-                  }}
-                  className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[var(--fg-primary)] hover:bg-[var(--bg-hover)]"
-                >
-                  Take over facilitator
-                </button>
-              </div>
-            )}
           </PopoverMenu>
 
           <Button variant="secondary" size="sm" onClick={handleCopyLink}>
@@ -323,19 +310,6 @@ export function TopBar({
                 );
               })}
             </div>
-
-            {!isFacilitator && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFacilitator(doc, currentUserId);
-                  toast.success('You are now the facilitator');
-                }}
-                className="shrink-0 text-[11px] font-medium text-[var(--fg-secondary)] underline decoration-[var(--border-strong)] underline-offset-4 hover:text-[var(--fg-primary)]"
-              >
-                Take over host
-              </button>
-            )}
           </div>
         </div>
       )}

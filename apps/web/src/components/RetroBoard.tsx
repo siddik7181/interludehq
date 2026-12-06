@@ -47,6 +47,7 @@ import {
   getSortedDiscussionItems,
   getTargetVotes,
   getVoterUsedVotes,
+  isOwnVoteTarget,
   mergeCardsIntoGroup,
   pickIcebreakerSpeaker,
   pickRandomIcebreakerSpeaker,
@@ -236,7 +237,7 @@ export function RetroBoard({
   const [actionAssignee, setActionAssignee] = useState('');
 
   const isFacilitator =
-    !snapshot.facilitatorId || snapshot.facilitatorId === currentUserId;
+    Boolean(snapshot.facilitatorId) && snapshot.facilitatorId === currentUserId;
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -925,7 +926,7 @@ export function RetroBoard({
           <>
             <div className="flex items-center gap-3">
               <span className="text-[var(--fg-secondary)]">
-                Vote on the cards or themes you want to discuss most.
+                Vote on teammates&apos; cards or themes you want to discuss most.
               </span>
               <span className="rounded-full bg-[var(--accent-solid)] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--accent-solid-fg)]">
                 {remainingVotes} / {snapshot.config.maxVotes} left
@@ -1034,6 +1035,7 @@ export function RetroBoard({
 
                   const totalVotes = getTargetVotes(snapshot.votes, grp.id);
                   const myVotes = snapshot.votes[`${currentUserId}:${grp.id}`] ?? 0;
+                  const ownTarget = isOwnVoteTarget(snapshot, currentUserId, grp.id);
 
                   return (
                     <div
@@ -1052,27 +1054,38 @@ export function RetroBoard({
                           )}
                         </div>
                         {snapshot.step === 'vote' && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={myVotes === 0}
-                              onClick={() => removeVote(doc, currentUserId, grp.id)}
-                              className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--bg-subtle)] text-[var(--fg-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-30"
-                            >
-                              <Minus className="h-3 w-3" />
-                            </button>
-                            <span className="min-w-6 text-center text-xs font-semibold tabular-nums text-[var(--fg-primary)]">
-                              {totalVotes}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={remainingVotes === 0}
-                              onClick={() => castVote(doc, currentUserId, grp.id)}
-                              className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--accent-solid)] text-[var(--accent-solid-fg)] hover:opacity-85 disabled:opacity-30"
-                            >
-                              <Plus className="h-3 w-3" />
-                            </button>
-                          </div>
+                          ownTarget && myVotes === 0 ? (
+                            <Tip label="You can't vote on your own comments">
+                              <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--fg-muted)]">
+                                <span>Yours</span>
+                                <span className="tabular-nums text-[var(--fg-secondary)]">
+                                  {totalVotes}
+                                </span>
+                              </span>
+                            </Tip>
+                          ) : (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={myVotes === 0}
+                                onClick={() => removeVote(doc, currentUserId, grp.id)}
+                                className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--bg-subtle)] text-[var(--fg-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-30"
+                              >
+                                <Minus className="h-3 w-3" />
+                              </button>
+                              <span className="min-w-6 text-center text-xs font-semibold tabular-nums text-[var(--fg-primary)]">
+                                {totalVotes}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={remainingVotes === 0 || ownTarget}
+                                onClick={() => castVote(doc, currentUserId, grp.id)}
+                                className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--accent-solid)] text-[var(--accent-solid-fg)] hover:opacity-85 disabled:opacity-30"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
+                            </div>
+                          )
                         )}
                       </div>
                       <ul className="space-y-1.5 border-l-2 border-[var(--border-hairline)] pl-2.5">
@@ -1181,27 +1194,38 @@ export function RetroBoard({
                             )}
 
                             {snapshot.step === 'vote' && (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  disabled={myVotes === 0}
-                                  onClick={() => removeVote(doc, currentUserId, card.id)}
-                                  className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--bg-subtle)] text-[var(--fg-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-30"
-                                >
-                                  <Minus className="h-3 w-3" />
-                                </button>
-                                <span className="min-w-6 text-center text-xs font-semibold tabular-nums text-[var(--fg-primary)]">
-                                  {totalVotes}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={remainingVotes === 0}
-                                  onClick={() => castVote(doc, currentUserId, card.id)}
-                                  className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--accent-solid)] text-[var(--accent-solid-fg)] hover:opacity-85 disabled:opacity-30"
-                                >
-                                  <Plus className="h-3 w-3" />
-                                </button>
-                              </div>
+                              isMine && myVotes === 0 ? (
+                                <Tip label="You can't vote on your own comment">
+                                  <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--fg-muted)]">
+                                    <span>Yours</span>
+                                    <span className="tabular-nums text-[var(--fg-secondary)]">
+                                      {totalVotes}
+                                    </span>
+                                  </span>
+                                </Tip>
+                              ) : (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={myVotes === 0}
+                                    onClick={() => removeVote(doc, currentUserId, card.id)}
+                                    className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--bg-subtle)] text-[var(--fg-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-30"
+                                  >
+                                    <Minus className="h-3 w-3" />
+                                  </button>
+                                  <span className="min-w-6 text-center text-xs font-semibold tabular-nums text-[var(--fg-primary)]">
+                                    {totalVotes}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={remainingVotes === 0 || isMine}
+                                    onClick={() => castVote(doc, currentUserId, card.id)}
+                                    className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--accent-solid)] text-[var(--accent-solid-fg)] hover:opacity-85 disabled:opacity-30"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              )
                             )}
                           </div>
                         </>

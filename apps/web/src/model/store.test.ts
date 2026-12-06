@@ -9,12 +9,14 @@ import {
   getSortedDiscussionItems,
   initRadarDoc,
   initRetroDoc,
+  isOwnVoteTarget,
   mergeCardsIntoGroup,
   pickRandomIcebreakerSpeaker,
   readSnapshot,
   removeVote,
   renameGroup,
   resetIcebreakerRound,
+  setFacilitator,
   setIcebreakerQuestion,
   setRadarScore,
   setRotiScore,
@@ -144,5 +146,58 @@ describe('Retro Yjs model & exports', () => {
     resetIcebreakerRound(doc);
     expect(readSnapshot(doc).icebreaker.speakerId).toBeNull();
     expect(readSnapshot(doc).icebreaker.askedIds).toEqual([]);
+  });
+
+  it('allows only the current host to transfer host role', () => {
+    const doc = new Y.Doc();
+    initRetroDoc(doc, {
+      title: 'Host Guard',
+      columns: RETRO_TEMPLATES[0].columns,
+      facilitatorId: 'u1',
+    });
+
+    // Non-host cannot steal or reassign host
+    expect(setFacilitator(doc, 'u2', 'u2')).toBe(false);
+    expect(setFacilitator(doc, 'u3', 'u2')).toBe(false);
+    expect(readSnapshot(doc).facilitatorId).toBe('u1');
+
+    // Current host can assign host to someone else
+    expect(setFacilitator(doc, 'u2', 'u1')).toBe(true);
+    expect(readSnapshot(doc).facilitatorId).toBe('u2');
+
+    // Previous host can no longer take it back
+    expect(setFacilitator(doc, 'u1', 'u1')).toBe(false);
+    expect(readSnapshot(doc).facilitatorId).toBe('u2');
+  });
+
+  it('prevents participants from voting on their own comments or self-only groups', () => {
+    const doc = new Y.Doc();
+    initRetroDoc(doc, {
+      title: 'No Self Voting',
+      columns: RETRO_TEMPLATES[0].columns,
+      facilitatorId: 'u1',
+      maxVotes: 5,
+    });
+
+    const colId = readSnapshot(doc).columns[0].id;
+    const alice1 = addCard(doc, { columnId: colId, authorId: 'u1', authorName: 'Alice', content: 'A1' });
+    const alice2 = addCard(doc, { columnId: colId, authorId: 'u1', authorName: 'Alice', content: 'A2' });
+    const bob1 = addCard(doc, { columnId: colId, authorId: 'u2', authorName: 'Bob', content: 'B1' });
+
+    // Cannot vote on own standalone comment, teammates can
+    expect(isOwnVoteTarget(readSnapshot(doc), 'u1', alice1)).toBe(true);
+    expect(castVote(doc, 'u1', alice1)).toBe(false);
+    expect(castVote(doc, 'u2', alice1)).toBe(true);
+
+    // Grouping only own cards still blocks self-voting
+    const selfGroup = mergeCardsIntoGroup(doc, alice1, alice2)!;
+    expect(isOwnVoteTarget(readSnapshot(doc), 'u1', selfGroup)).toBe(true);
+    expect(castVote(doc, 'u1', selfGroup)).toBe(false);
+    expect(castVote(doc, 'u2', selfGroup)).toBe(true);
+
+    // Mixed group containing a teammate's card can be voted on by both
+    const mixedGroup = mergeCardsIntoGroup(doc, bob1, alice1)!;
+    expect(isOwnVoteTarget(readSnapshot(doc), 'u1', mixedGroup)).toBe(false);
+    expect(castVote(doc, 'u1', mixedGroup)).toBe(true);
   });
 });

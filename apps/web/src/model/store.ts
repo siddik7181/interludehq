@@ -250,8 +250,16 @@ export function resetIcebreakerRound(doc: Y.Doc): void {
   } satisfies IcebreakerState);
 }
 
-export function setFacilitator(doc: Y.Doc, facilitatorId: string): void {
-  doc.getMap<unknown>('meta').set('facilitatorId', facilitatorId);
+export function setFacilitator(
+  doc: Y.Doc,
+  nextFacilitatorId: string,
+  actorId: string,
+): boolean {
+  const meta = doc.getMap<unknown>('meta');
+  const current = (meta.get('facilitatorId') as string) || '';
+  if (current && current !== actorId) return false;
+  meta.set('facilitatorId', nextFacilitatorId);
+  return true;
 }
 
 export function updateConfig(doc: Y.Doc, patch: Partial<RoomConfig>): void {
@@ -450,8 +458,24 @@ export function getTargetVotes(votes: Record<string, number>, targetId: string):
   return total;
 }
 
+export function isOwnVoteTarget(
+  snapshot: Pick<RoomSnapshot, 'cards'>,
+  voterId: string,
+  targetId: string,
+): boolean {
+  const card = snapshot.cards.find((c) => c.id === targetId);
+  if (card) return card.authorId === voterId;
+
+  const groupMembers = snapshot.cards.filter((c) => c.groupId === targetId);
+  if (groupMembers.length > 0) {
+    return groupMembers.every((c) => c.authorId === voterId);
+  }
+  return false;
+}
+
 export function castVote(doc: Y.Doc, voterId: string, targetId: string): boolean {
   const snap = readSnapshot(doc);
+  if (isOwnVoteTarget(snap, voterId, targetId)) return false;
   const used = getVoterUsedVotes(snap.votes, voterId);
   if (used >= snap.config.maxVotes) return false;
 

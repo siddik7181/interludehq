@@ -38,7 +38,7 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
   const [newAxisDesc, setNewAxisDesc] = useState('');
 
   const isFacilitator =
-    !snapshot.facilitatorId || snapshot.facilitatorId === currentUserId;
+    Boolean(snapshot.facilitatorId) && snapshot.facilitatorId === currentUserId;
   const stats = computeRadarSummary(snapshot.radarAxes, snapshot.radarScores);
   const myScores = snapshot.radarScores[currentUserId] ?? {};
   const totalAxes = Math.max(stats.length, 3);
