@@ -11,19 +11,20 @@ No accounts. No AI. No paywalls. No database. Runs at **$0/month** on Cloudflare
   1. **Icebreaker** — pick a teammate (randomly or by clicking) and ask them one of 2,500+ personal warm-up questions to kick things off.
   2. **Comments** — add cards under customizable columns, optional blur-others privacy toggle while writing.
   3. **Group** — drag-and-drop cards onto each other to merge into themes (`@dnd-kit`), rename themes, or ungroup.
-  4. **Vote** — configurable vote limit per participant, live remaining-vote counter, auto-ranked by votes.
+  4. **Vote** — configurable vote limit per participant, live remaining-vote counter, no self-voting on your own comments, auto-ranked by votes.
   5. **Action Plan** — Spotlight mode to discuss top-voted items one by one, plus live Action Items with owners.
   6. **Close** — live ROTI (Return on Time Invested, 1–5) voting with real-time average and distribution, plus one-click exports.
 - **Light, Dark & System Theme** — defaults to your OS appearance with instant theme switching.
 - **Team Radar (Health Check)** — live 1–5 spider/radar chart across customizable axes (e.g. Squad Health Check or Scrum Team Radar), showing team averages and min/max alignment spread.
 - **Built-in Templates** — Mad/Sad/Glad, Start/Stop/Continue, 4Ls, Sailboat, DAKI, Starfish, plus custom columns.
-- **Facilitator Controls** — synced countdown timer, step progression, facilitator handoff, participant presence avatars (real display names, no anonymous mode).
+- **Facilitator Controls** — synced countdown timer, step progression, host-only transfer (only the current host can assign host to someone else), participant presence avatars (real display names, no anonymous mode).
 - **Exports** — Markdown, CSV, JSON, SVG (radar), and clean Print-to-PDF (`window.print()`).
 - **End-to-End Encrypted & Ephemeral** — every Yjs CRDT update is encrypted in the browser with Web Crypto **AES-GCM** using a 256-bit key stored only in the URL `#fragment` (never sent to the relay). State lives in participants' browsers and disappears when everyone leaves.
 
 ## Architecture
 
-See [`docs/architecture.md`](docs/architecture.md) and [`docs/implementation-plan.md`](docs/implementation-plan.md).
+- **[End-to-End Interactive Flow & Deep Dive (`docs/how-it-works.md`)](docs/how-it-works.md)** — full Mermaid architecture & sequence diagrams, encryption wire format, WebRTC P2P sync, host/voting rules, and source map.
+- [`docs/architecture.md`](docs/architecture.md) · [`docs/implementation-plan.md`](docs/implementation-plan.md)
 
 - **Zero-server P2P by default (GitHub Pages)**: When `VITE_RELAY_URL` is not set, browsers connect directly via encrypted **WebRTC DataChannels** (signaling over public Nostr WSS relays via `trystero`) plus `BroadcastChannel` for instant same-browser multi-tab sync. No backend required.
 - **Optional Cloudflare Relay** (for strict corporate VPNs/firewalls that block UDP): Set `VITE_RELAY_URL` to route the same AES-GCM binary frames over WSS `:443` through `apps/relay` (~70 lines, Cloudflare Workers Free Tier).
