@@ -8,6 +8,7 @@ import {
   applyAwarenessUpdate,
   removeAwarenessStates,
 } from 'y-protocols/awareness';
+import { joinRoom, type MessageAction, type Room } from 'trystero';
 import { decryptFrame, encryptFrame, fromBase64Url, importRoomKey, toBase64Url } from './crypto';
 
 const MSG_SYNC = 0;
@@ -24,14 +25,18 @@ export interface EncryptedProviderOptions {
   onStatus?: (status: ConnectionStatus) => void;
 }
 
-function resolveWsUrl(roomId: string, relayUrl?: string): string {
+function resolveWsUrl(roomId: string, relayUrl?: string): string | null {
   const base = relayUrl || (import.meta.env?.VITE_RELAY_URL as string | undefined);
   if (base) {
     const trimmed = base.replace(/\/$/, '');
     return `${trimmed}/ws/${encodeURIComponent(roomId)}`;
   }
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}/ws/${encodeURIComponent(roomId)}`;
+  const host = window.location.hostname;
+  if (host === 'localhost' || host === '127.0.0.1') {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${protocol}//${window.location.host}/ws/${encodeURIComponent(roomId)}`;
+  }
+  return null;
 }
 
 export class EncryptedYjsProvider {
@@ -39,11 +44,14 @@ export class EncryptedYjsProvider {
   readonly awareness: Awareness;
   private readonly roomId: string;
   private readonly keyString: string;
-  private readonly wsUrl: string;
+  private readonly wsUrl: string | null;
   private readonly onStatus?: (status: ConnectionStatus) => void;
 
   private cryptoKey: CryptoKey | null = null;
   private ws: WebSocket | null = null;
+  private p2pRoom: Room | null = null;
+  private p2pAction: MessageAction<Uint8Array> | null = null;
+  private bc: BroadcastChannel | null = null;
   private destroyed = false;
   private reconnectDelay = 500;
   private reconnectTimer: number | null = null;
@@ -114,9 +122,39 @@ export class EncryptedYjsProvider {
 
   private connect(): void {
     if (this.destroyed || !this.cryptoKey) return;
+    if (this.wsUrl) {
+      this.connectWebSocket(this.wsUrl);
+    } else {
+      this.connectP2P();
+    }
+  }
+
+  private sendInitialSync(targetPeerId?: string): void {
+    // Request missing updates from peers in the room.
+    const syncEncoder = encoding.createEncoder();
+    encoding.writeVarUint(syncEncoder, MSG_SYNC);
+    syncProtocol.writeSyncStep1(syncEncoder, this.doc);
+    void this.sendEncrypted(encoding.toUint8Array(syncEncoder), targetPeerId);
+
+    // Broadcast our own awareness and ask peers for theirs.
+    const awarenessEncoder = encoding.createEncoder();
+    encoding.writeVarUint(awarenessEncoder, MSG_AWARENESS);
+    encoding.writeVarUint8Array(
+      awarenessEncoder,
+      encodeAwarenessUpdate(this.awareness, [this.doc.clientID]),
+    );
+    void this.sendEncrypted(encoding.toUint8Array(awarenessEncoder), targetPeerId);
+
+    const queryEncoder = encoding.createEncoder();
+    encoding.writeVarUint(queryEncoder, MSG_QUERY_AWARENESS);
+    void this.sendEncrypted(encoding.toUint8Array(queryEncoder), targetPeerId);
+  }
+
+  private connectWebSocket(wsUrl: string): void {
+    if (this.destroyed || !this.cryptoKey) return;
     this.onStatus?.('connecting');
 
-    const ws = new WebSocket(this.wsUrl);
+    const ws = new WebSocket(wsUrl);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
 
@@ -124,25 +162,7 @@ export class EncryptedYjsProvider {
       if (this.destroyed || this.ws !== ws) return;
       this.reconnectDelay = 500;
       this.onStatus?.('connected');
-
-      // Request missing updates from peers in the room.
-      const syncEncoder = encoding.createEncoder();
-      encoding.writeVarUint(syncEncoder, MSG_SYNC);
-      syncProtocol.writeSyncStep1(syncEncoder, this.doc);
-      void this.sendEncrypted(encoding.toUint8Array(syncEncoder));
-
-      // Broadcast our own awareness and ask peers for theirs.
-      const awarenessEncoder = encoding.createEncoder();
-      encoding.writeVarUint(awarenessEncoder, MSG_AWARENESS);
-      encoding.writeVarUint8Array(
-        awarenessEncoder,
-        encodeAwarenessUpdate(this.awareness, [this.doc.clientID]),
-      );
-      void this.sendEncrypted(encoding.toUint8Array(awarenessEncoder));
-
-      const queryEncoder = encoding.createEncoder();
-      encoding.writeVarUint(queryEncoder, MSG_QUERY_AWARENESS);
-      void this.sendEncrypted(encoding.toUint8Array(queryEncoder));
+      this.sendInitialSync();
     };
 
     ws.onmessage = (event) => {
@@ -164,6 +184,60 @@ export class EncryptedYjsProvider {
     };
   }
 
+  private connectP2P(): void {
+    if (this.destroyed || !this.cryptoKey) return;
+    this.onStatus?.('connecting');
+
+    // Instant same-browser multi-tab sync without waiting for ICE.
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel(`openretro:p2p:${this.roomId}`);
+      bc.onmessage = (event: MessageEvent) => {
+        if (event.data instanceof Uint8Array) {
+          void this.handleIncomingFrame(event.data);
+        } else if (event.data instanceof ArrayBuffer) {
+          void this.handleIncomingFrame(new Uint8Array(event.data));
+        }
+      };
+      this.bc = bc;
+      this.sendInitialSync();
+    }
+
+    // Serverless WebRTC mesh using public Nostr WSS relays for SDP/ICE signaling.
+    const room = joinRoom(
+      {
+        appId: 'openretro-v1',
+        password: this.keyString,
+        relayConfig: { warnOnRelayFailure: false },
+      },
+      this.roomId,
+    );
+    this.p2pRoom = room;
+
+    const action = room.makeAction<Uint8Array>('y');
+    this.p2pAction = action;
+
+    action.onMessage((data, ctx) => {
+      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
+      void this.handleIncomingFrame(bytes, ctx.peerId);
+    });
+
+    room.onPeerJoin(({ peerId }) => {
+      if (this.destroyed) return;
+      this.sendInitialSync(peerId);
+    });
+
+    room.ready
+      .then(() => {
+        if (this.destroyed) return;
+        this.onStatus?.('connected');
+        this.sendInitialSync();
+      })
+      .catch(() => {
+        if (this.destroyed) return;
+        this.onStatus?.('error');
+      });
+  }
+
   private scheduleReconnect(): void {
     if (this.destroyed || this.reconnectTimer !== null) return;
     const delay = this.reconnectDelay;
@@ -174,19 +248,40 @@ export class EncryptedYjsProvider {
     }, delay);
   }
 
-  private async sendEncrypted(payload: Uint8Array): Promise<void> {
-    if (!this.cryptoKey || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+  private async sendEncrypted(payload: Uint8Array, targetPeerId?: string): Promise<void> {
+    if (!this.cryptoKey || this.destroyed) return;
+    if (this.wsUrl) {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      try {
+        const frame = await encryptFrame(this.cryptoKey, payload);
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.ws.send(frame);
+        }
+      } catch {
+        // Drop failed frame; next sync step reconciles state.
+      }
+      return;
+    }
+
     try {
       const frame = await encryptFrame(this.cryptoKey, payload);
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.ws.send(frame);
+      if (this.destroyed) return;
+      if (!targetPeerId && this.bc) {
+        this.bc.postMessage(frame);
+      }
+      if (this.p2pAction) {
+        void this.p2pAction
+          .send(frame, targetPeerId ? { target: targetPeerId } : undefined)
+          .catch(() => {
+            // Peer may have disconnected mid-send.
+          });
       }
     } catch {
       // Drop failed frame; next sync step reconciles state.
     }
   }
 
-  private async handleIncomingFrame(frame: Uint8Array): Promise<void> {
+  private async handleIncomingFrame(frame: Uint8Array, fromPeerId?: string): Promise<void> {
     if (!this.cryptoKey || this.destroyed) return;
     let plaintext: Uint8Array;
     try {
@@ -204,7 +299,7 @@ export class EncryptedYjsProvider {
       encoding.writeVarUint(replyEncoder, MSG_SYNC);
       syncProtocol.readSyncMessage(decoder, replyEncoder, this.doc, this);
       if (encoding.length(replyEncoder) > 1) {
-        void this.sendEncrypted(encoding.toUint8Array(replyEncoder));
+        void this.sendEncrypted(encoding.toUint8Array(replyEncoder), fromPeerId);
       }
     } else if (msgType === MSG_AWARENESS) {
       const update = decoding.readVarUint8Array(decoder);
@@ -216,7 +311,7 @@ export class EncryptedYjsProvider {
         encoder,
         encodeAwarenessUpdate(this.awareness, [this.doc.clientID]),
       );
-      void this.sendEncrypted(encoding.toUint8Array(encoder));
+      void this.sendEncrypted(encoding.toUint8Array(encoder), fromPeerId);
     }
   }
 
@@ -255,6 +350,11 @@ export class EncryptedYjsProvider {
     if (this.saveTimer !== null) clearTimeout(this.saveTimer);
     this.ws?.close();
     this.ws = null;
+    this.bc?.close();
+    this.bc = null;
+    void this.p2pRoom?.leave();
+    this.p2pRoom = null;
+    this.p2pAction = null;
     this.awareness.destroy();
   }
 }

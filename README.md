@@ -25,13 +25,11 @@ No accounts. No AI. No paywalls. No database. Runs at **$0/month** on Cloudflare
 
 See [`docs/architecture.md`](docs/architecture.md) and [`docs/implementation-plan.md`](docs/implementation-plan.md).
 
-```text
-Browser A ──(AES-GCM binary frames over WSS :443)──▶ Cloudflare Durable Object Relay
-Browser B ◀─(AES-GCM binary frames over WSS :443)──▶ (stateless fan-out, ~70 lines)
-```
+- **Zero-server P2P by default (GitHub Pages)**: When `VITE_RELAY_URL` is not set, browsers connect directly via encrypted **WebRTC DataChannels** (signaling over public Nostr WSS relays via `trystero`) plus `BroadcastChannel` for instant same-browser multi-tab sync. No backend required.
+- **Optional Cloudflare Relay** (for strict corporate VPNs/firewalls that block UDP): Set `VITE_RELAY_URL` to route the same AES-GCM binary frames over WSS `:443` through `apps/relay` (~70 lines, Cloudflare Workers Free Tier).
 
-- `apps/web` — React 19 + TypeScript + Vite + Tailwind CSS v4 + Yjs CRDT + Web Crypto AES-GCM.
-- `apps/relay` — Stateless Cloudflare Worker with a Hibernatable WebSocket Durable Object (`RetroRoom`).
+- `apps/web` — React 19 + TypeScript + Vite + Tailwind CSS v4 + Yjs CRDT + Web Crypto AES-GCM + Trystero WebRTC P2P.
+- `apps/relay` — Optional stateless Cloudflare Worker with a Hibernatable WebSocket Durable Object (`RetroRoom`).
 
 ## Local Development
 
