@@ -13,7 +13,10 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/health') {
-      return new Response('ok', { status: 200 });
+      return new Response('ok', {
+        status: 200,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      });
     }
 
     const match = url.pathname.match(/^\/ws\/([^/]+)$/);
@@ -40,6 +43,12 @@ export default {
  * Stores nothing; relies on Cloudflare WebSocket Hibernation so idle rooms cost $0.
  */
 export class RetroRoom extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Reply to client keepalive pings at Cloudflare's edge without waking the Durable Object.
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
   async fetch(_request: Request): Promise<Response> {
     if (this.ctx.getWebSockets().length >= MAX_PEERS_PER_ROOM) {
       return new Response('Room is full', { status: 429 });

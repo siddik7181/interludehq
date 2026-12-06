@@ -25,19 +25,24 @@ export interface EncryptedProviderOptions {
   onStatus?: (status: ConnectionStatus) => void;
 }
 
-function resolveWsUrl(roomId: string, relayUrl?: string): string | null {
-  const base = relayUrl || (import.meta.env?.VITE_RELAY_URL as string | undefined);
+export function resolveWsUrl(roomId: string, relayUrl?: string): string | null {
+  const base = (relayUrl ?? (import.meta.env?.VITE_RELAY_URL as string | undefined))?.trim();
   if (base) {
-    const trimmed = base.replace(/\/$/, '');
-    return `${trimmed}/ws/${encodeURIComponent(roomId)}`;
+    const normalized = base
+      .replace(/^https:\/\//i, 'wss://')
+      .replace(/^http:\/\//i, 'ws://')
+      .replace(/\/+$/, '');
+    return `${normalized}/ws/${encodeURIComponent(roomId)}`;
   }
-  const host = window.location.hostname;
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
   if (host === 'localhost' || host === '127.0.0.1') {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${protocol}//${window.location.host}/ws/${encodeURIComponent(roomId)}`;
   }
   return null;
 }
+
+const WS_KEEPALIVE_MS = 25_000;
 
 export class EncryptedYjsProvider {
   readonly doc: Y.Doc;
@@ -55,6 +60,7 @@ export class EncryptedYjsProvider {
   private destroyed = false;
   private reconnectDelay = 500;
   private reconnectTimer: number | null = null;
+  private pingTimer: number | null = null;
   private saveTimer: number | null = null;
 
   constructor(opts: EncryptedProviderOptions) {
@@ -136,6 +142,14 @@ export class EncryptedYjsProvider {
     syncProtocol.writeSyncStep1(syncEncoder, this.doc);
     void this.sendEncrypted(encoding.toUint8Array(syncEncoder), targetPeerId);
 
+    // Push local state on reconnect/reload so peers receive any offline edits immediately.
+    if (this.doc.store.clients.size > 0) {
+      const updateEncoder = encoding.createEncoder();
+      encoding.writeVarUint(updateEncoder, MSG_SYNC);
+      syncProtocol.writeUpdate(updateEncoder, Y.encodeStateAsUpdate(this.doc));
+      void this.sendEncrypted(encoding.toUint8Array(updateEncoder), targetPeerId);
+    }
+
     // Broadcast our own awareness and ask peers for theirs.
     const awarenessEncoder = encoding.createEncoder();
     encoding.writeVarUint(awarenessEncoder, MSG_AWARENESS);
@@ -148,6 +162,13 @@ export class EncryptedYjsProvider {
     const queryEncoder = encoding.createEncoder();
     encoding.writeVarUint(queryEncoder, MSG_QUERY_AWARENESS);
     void this.sendEncrypted(encoding.toUint8Array(queryEncoder), targetPeerId);
+  }
+
+  private clearPingTimer(): void {
+    if (this.pingTimer !== null) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
   }
 
   private connectWebSocket(wsUrl: string): void {
@@ -163,6 +184,12 @@ export class EncryptedYjsProvider {
       this.reconnectDelay = 500;
       this.onStatus?.('connected');
       this.sendInitialSync();
+      this.clearPingTimer();
+      this.pingTimer = window.setInterval(() => {
+        if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
+          ws.send('ping');
+        }
+      }, WS_KEEPALIVE_MS);
     };
 
     ws.onmessage = (event) => {
@@ -173,6 +200,7 @@ export class EncryptedYjsProvider {
     ws.onclose = () => {
       if (this.ws === ws) {
         this.ws = null;
+        this.clearPingTimer();
       }
       if (this.destroyed) return;
       this.onStatus?.('disconnected');
@@ -347,6 +375,7 @@ export class EncryptedYjsProvider {
     this.awareness.off('update', this.handleAwarenessUpdate);
     removeAwarenessStates(this.awareness, [this.doc.clientID], 'destroy');
     if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
+    this.clearPingTimer();
     if (this.saveTimer !== null) clearTimeout(this.saveTimer);
     this.ws?.close();
     this.ws = null;
