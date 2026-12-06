@@ -1,27 +1,30 @@
 # OpenRetro — End-to-End Architecture & Interactive Flow Guide
 
 > **Live App:** [https://siddik7181.github.io/retro/](https://siddik7181.github.io/retro/)  
+> **Live Relay (Blind E2EE WSS):** Cloudflare Workers + Durable Objects (`apps/relay`, $0 Free Tier)  
 > **Design Philosophy:** 100% open source · 100% human (zero AI) · zero accounts · zero database · end-to-end encrypted · $0 hosting.
 
-This document walks through **everything** that happens inside OpenRetro from the moment someone opens the URL to real-time peer-to-peer encrypted sync, host/voting rules, session export, and teardown.
+This document walks through **everything** that happens inside OpenRetro — from opening the URL and generating an encrypted room link, through the **Cloudflare Workers + Durable Objects** blind WebSocket relay (and $0 Free Tier scaling/hibernation), security guarantees, host/voting rules, to session export and teardown.
 
-*Tip: On GitHub, every diagram below supports interactive zoom/pan, and every **Deep Dive** section can be clicked to expand.*
+*Tip: On GitHub, every Mermaid diagram supports interactive zoom/pan, and every **Deep Dive** section can be clicked to expand.*
 
 ---
 
 ## Table of Contents
 
 1. [High-Level End-to-End Flow](#1-high-level-end-to-end-flow)
-2. [First Visit & Tab-Scoped Identity](#2-first-visit--tab-scoped-identity)
+2. [First Visit, Tab-Scoped Identity & Unique Avatars](#2-first-visit-tab-scoped-identity--unique-avatars)
 3. [Creating a Room & Zero-Knowledge Encrypted Invite Links](#3-creating-a-room--zero-knowledge-encrypted-invite-links)
 4. [Creator vs. Joiner Boot Sequence & `Y.Doc` Schema](#4-creator-vs-joiner-boot-sequence--ydoc-schema)
-5. [Real-Time Sync Without a Backend Server](#5-real-time-sync-without-a-backend-server)
-6. [Wire Frame Format & Double Encryption (AES-256-GCM + DTLS)](#6-wire-frame-format--double-encryption-aes-256-gcm--dtls)
-7. [Peer Join Sync, Live Edits & Anti-Loop Guard](#7-peer-join-sync-live-edits--anti-loop-guard)
-8. [6-Step Retrospective & Team Radar Interactive State Flow](#8-6-step-retrospective--team-radar-interactive-state-flow)
-9. [Host Authority, No Self-Voting & Synced Timer](#9-host-authority-no-self-voting--synced-timer)
-10. [Refresh Resilience, Optional Relay & Ephemeral Lifecycle](#10-refresh-resilience-optional-relay--ephemeral-lifecycle)
-11. [Source Code Map](#11-source-code-map)
+5. [Real-Time Sync: Cloudflare Workers + Durable Objects (and Zero-Server P2P Fallback)](#5-real-time-sync-cloudflare-workers--durable-objects-and-zero-server-p2p-fallback)
+6. [Multi-Team / Multi-Room Isolation, Hibernation & $0 Free-Tier Economics](#6-multi-team--multi-room-isolation-hibernation--0-free-tier-economics)
+7. [Wire Frame Format & Double Encryption (AES-256-GCM + TLS 1.3)](#7-wire-frame-format--double-encryption-aes-256-gcm--tls-13)
+8. [Peer Join Sync, Reconnect Reconciliation & Anti-Loop Guard](#8-peer-join-sync-reconnect-reconciliation--anti-loop-guard)
+9. [Security & Threat Model (Public Relay URL & `ALLOWED_ORIGINS`)](#9-security--threat-model-public-relay-url--allowed_origins)
+10. [6-Step Retrospective & Team Radar Interactive State Flow](#10-6-step-retrospective--team-radar-interactive-state-flow)
+11. [Host Authority, No Self-Voting & Synced Timer](#11-host-authority-no-self-voting--synced-timer)
+12. [Refresh Resilience, Deployment Pipeline & Ephemeral Lifecycle](#12-refresh-resilience-deployment-pipeline--ephemeral-lifecycle)
+13. [Source Code Map](#13-source-code-map)
 
 ---
 
@@ -30,7 +33,7 @@ This document walks through **everything** that happens inside OpenRetro from th
 ```mermaid
 flowchart TB
     Start(["User opens OpenRetro URL"]) --> HasName{"Display name in<br/>sessionStorage?"}
-    HasName -- "No" --> NameModal["Non-dismissible NamePromptModal<br/>(saves openretro:uname)"]
+    HasName -- "No" --> NameModal["Non-dismissible NamePromptModal<br/>(pick name + unique illustrated avatar)"]
     NameModal --> RouteCheck
     HasName -- "Yes" --> RouteCheck{"URL has valid<br/>#/room/&lt;id&gt;#&lt;key&gt;?"}
 
@@ -49,11 +52,11 @@ flowchart TB
     WaitSync --> Connect["EncryptedYjsProvider.connect()"]
 
     Connect --> Transport{"VITE_RELAY_URL set<br/>or localhost?"}
-    Transport -- "No (GitHub Pages)" --> P2P["Zero-Server Dual Mode<br/>• BroadcastChannel (same browser)<br/>• Trystero WebRTC Mesh (internet)"]
-    Transport -- "Yes (Dev / Custom)" --> WS["Blind WebSocket Relay<br/>(apps/relay Durable Object)"]
+    Transport -- "Yes (Live Production & Dev)" --> WS["Blind WebSocket Relay over :443<br/>Cloudflare Worker → RetroRoom Durable Object<br/>(Origin allowlist + Hibernation keepalive)"]
+    Transport -- "No (Fallback Static Mode)" --> P2P["Zero-Server Dual Mode<br/>• BroadcastChannel (same browser)<br/>• Trystero WebRTC Mesh (Nostr signaling)"]
 
-    P2P --> Live["Live Collaborative Session<br/>6-Step Retro OR Team Radar<br/>All frames AES-256-GCM encrypted"]
-    WS --> Live
+    WS --> Live["Live Collaborative Session<br/>6-Step Retro OR Team Radar<br/>All frames AES-256-GCM encrypted"]
+    P2P --> Live
 
     Live --> Export["Export locally: Markdown / CSV / JSON / SVG / PDF"]
     Export --> Leave["Leave / Close Tab<br/>Clears sessionStorage + Awareness<br/>Zero server persistence"]
@@ -61,19 +64,20 @@ flowchart TB
 
 ---
 
-## 2. First Visit & Tab-Scoped Identity
+## 2. First Visit, Tab-Scoped Identity & Unique Avatars
 
 OpenRetro deliberately has **no sign-up, no accounts, no cookies, and no anonymous mode**. Identity is scoped to the current browser tab via `sessionStorage`:
 
 | Storage Key | Generated In | Value | Lifetime |
 | --- | --- | --- | --- |
 | `openretro:uid` | [`useRoom.ts`](../apps/web/src/sync/useRoom.ts) | Random ID (`u_<8 chars>`) | Current tab session |
-| `openretro:ucolor` | [`useRoom.ts`](../apps/web/src/sync/useRoom.ts) | Random hex from 8-color avatar palette | Current tab session |
+| `openretro:ucolor` | [`useRoom.ts`](../apps/web/src/sync/useRoom.ts) | Random hex from 8-color accent palette | Current tab session |
+| `openretro:uavatar` | [`useRoom.ts`](../apps/web/src/sync/useRoom.ts) | Unique illustrated avatar seed (`UserAvatar.tsx`) | Current tab session |
 | `openretro:uname` | [`App.tsx`](../apps/web/src/App.tsx) | User-entered display name (1–40 chars) | Current tab session |
 | `openretro:doc:<roomId>` | [`provider.ts`](../apps/web/src/sync/provider.ts) | Base64url-encoded `Y.Doc` binary backup | Cleared on Leave or tab close |
 
-- Opening either the home screen (`Welcome to OpenRetro`) or a teammate’s invite link (`Join live session`) opens `NamePromptModal` immediately without a dismiss button until a name is submitted.
-- On the landing page, clicking the display-name pill in the top navigation opens the same modal in dismissible edit mode (`Change your name`).
+- Opening either the home screen (`Welcome to OpenRetro`) or a teammate’s invite link (`Join live session`) opens `NamePromptModal` immediately with a live illustrated avatar preview + shuffle button (excluding avatars already taken in that room).
+- **Room-wide unique avatars**: Each peer publishes `avatar` + `avatarClaimedAt` in Yjs Awareness. If two teammates ever collide simultaneously, `resolveLocalAvatarCollision()` deterministically keeps the earlier claim (tie-broken by `clientId`) and automatically re-rolls the newer peer's avatar without server coordination.
 
 ---
 
@@ -98,7 +102,7 @@ sequenceDiagram
     Note over Host,Guest: Host shares full URL out-of-band (Slack, Zoom, etc.)
 
     Guest->>CDN: HTTPS GET /retro/<br/>(URL fragment #/room/...#key STRIPPED by browser!)
-    Note right of CDN: CDN & HTTP logs NEVER see<br/>roomId or encryption key
+    Note right of CDN: GitHub Pages & Cloudflare NEVER see<br/>the #{key} encryption fragment
     CDN-->>Guest: Static index.html + JS + CSS bundle
 
     Guest->>Guest: parseRoomHash(window.location.hash)
@@ -109,10 +113,10 @@ sequenceDiagram
 <details>
 <summary><strong>Deep Dive: Entropy, URL Parsing & Key Security Guarantees</strong></summary>
 
-- **`roomId` (`generateRoomId`)**: `9` CSPRNG bytes → `12` URL-safe base64 characters (`~4.7 × 10²¹` combinations). Validated by `/^[a-zA-Z0-9_-]{6,64}$/`.
+- **`roomId` (`generateRoomId`)**: `9` CSPRNG bytes → `12` URL-safe base64 characters (`~4.7 × 10²¹` combinations). Validated by `/^[a-zA-Z0-9_-]{6,64}$/` on both client and Worker.
 - **`keyString` (`generateRoomKey`)**: `32` CSPRNG bytes → `43` URL-safe base64 characters (`256`-bit key). Validated to decode to exactly `32` raw bytes before importing.
 - **Non-extractable key**: `crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])` sets `extractable: false`, preventing script code from re-exporting the key object once imported.
-- **RFC 3986 Fragment Guarantee**: Everything starting at `#` in `https://siddik7181.github.io/retro/#/room/<roomId>#<key>` is a client-side fragment. Browsers never include fragments in HTTP `GET` paths, CDN access logs, or `Referer` headers.
+- **RFC 3986 Fragment Guarantee**: Everything starting at `#` in `https://siddik7181.github.io/retro/#/room/<roomId>#<key>` is a client-side fragment. Browsers never include fragments in HTTP `GET` requests, WebSocket upgrade URLs, CDN logs, or `Referer` headers. The Cloudflare relay only ever sees `/ws/<roomId>` — never `<key>`.
 
 </details>
 
@@ -140,11 +144,11 @@ flowchart LR
         J2 --> J3["RoomView mounts → new Y.Doc()"]
         J3 --> J4["pendingInit === null<br/>initialized === false"]
         J4 --> J5["Shows 'Syncing encrypted session…'"]
-        J5 --> J6["Receives decrypted SyncStep2<br/>from Host or any online peer"]
+        J5 --> J6["Receives decrypted SyncStep2<br/>via Cloudflare Worker relay"]
         J6 --> J7["initialized flips to true<br/>Live board renders"]
     end
 
-    C7 -. "Encrypted SyncStep2" .-> J6
+    C7 -. "Encrypted SyncStep2 (wss:// :443)" .-> J6
 ```
 
 <details>
@@ -154,9 +158,9 @@ Every live room is stored as a single in-memory **Yjs CRDT document** ([`model/s
 
 | Yjs Shared Type | Key / Structure | Contents |
 | --- | --- | --- |
-| `Y.Map("meta")` | Scalar & JSON keys | `initialized`, `title`, `mode` (`retro` \| `radar`), `step`, `facilitatorId`, `config` (`maxVotes`, `blurOthers`, `timerEndsAt`, `timerPausedMs`, `spotlightId`), `icebreaker` (`speakerId`, `speakerName`, `speakerColor`, `question`, `askedIds`) |
+| `Y.Map("meta")` | Scalar & JSON keys | `initialized`, `title`, `mode` (`retro` \| `radar`), `step`, `facilitatorId`, `config` (`maxVotes`, `blurOthers`, `timerEndsAt`, `timerPausedMs`, `spotlightId`), `icebreaker` (`speakerId`, `speakerName`, `speakerColor`, `speakerAvatar`, `question`, `askedIds`) |
 | `Y.Array("columns")` | Ordered array | `{ id, title, prompt, color }` |
-| `Y.Map("cards")` | `cardId` → object | `{ id, columnId, groupId, authorId, authorName, content, createdAt }` |
+| `Y.Map("cards")` | `cardId` → object | `{ id, columnId, groupId, authorId, authorName, authorAvatar, content, createdAt }` |
 | `Y.Map("groups")` | `groupId` → object | `{ id, columnId, title, topic }` |
 | `Y.Map("votes")` | `"${voterId}:${targetId}"` → `number` | Dot-vote count cast by a participant on a card or group |
 | `Y.Map("actions")` | `actionId` → object | `{ id, title, assigneeName, done, createdAt }` |
@@ -164,71 +168,142 @@ Every live room is stored as a single in-memory **Yjs CRDT document** ([`model/s
 | `Y.Array("radarAxes")` | Ordered array | `{ id, label, description }` |
 | `Y.Map("radarScores")` | `userId` → `{ [axisId]: 1..5 }` | Per-user Team Radar scores |
 
-**Presence (who is online right now)** is **not** stored inside `Y.Doc` — it lives in **Yjs Awareness** (`{ id, name, color }` keyed by ephemeral `doc.clientID`), so disconnected users vanish cleanly without leaving clutter in document history.
+**Presence (who is online right now)** is **not** stored inside `Y.Doc` — it lives in **Yjs Awareness** (`{ id, name, color, avatar, avatarClaimedAt }` keyed by ephemeral `doc.clientID`), so disconnected users vanish cleanly without leaving clutter in document history.
 
 </details>
 
 ---
 
-## 5. Real-Time Sync Without a Backend Server
+## 5. Real-Time Sync: Cloudflare Workers + Durable Objects (and Zero-Server P2P Fallback)
 
-`EncryptedYjsProvider` ([`sync/provider.ts`](../apps/web/src/sync/provider.ts)) inspects the runtime environment via `resolveWsUrl()` and picks the right transport automatically:
+`EncryptedYjsProvider` ([`sync/provider.ts`](../apps/web/src/sync/provider.ts)) picks the transport automatically via `resolveWsUrl()` (which also normalizes `https://` → `wss://` and `http://` → `ws://`):
 
 ```mermaid
 flowchart TD
     Boot["EncryptedYjsProvider.connect()"] --> CheckEnv{"VITE_RELAY_URL set?"}
-    CheckEnv -- "Yes" --> CustomWS["WebSocket Relay<br/>wss://&lt;VITE_RELAY_URL&gt;/ws/&lt;roomId&gt;"]
+    CheckEnv -- "Yes (Live Production)" --> CustomWS["Cloudflare Workers Blind Relay<br/>wss://openretro-relay.&lt;subdomain&gt;.workers.dev/ws/&lt;roomId&gt;<br/>(Works across CGNAT, office Wi-Fi & VPN over port 443)"]
     CheckEnv -- "No" --> CheckLocal{"hostname is<br/>localhost or 127.0.0.1?"}
-    CheckLocal -- "Yes" --> LocalWS["Local Dev WebSocket Proxy<br/>ws://localhost:5173/ws/&lt;roomId&gt;<br/>→ apps/relay (:8787)"]
-    CheckLocal -- "No (GitHub Pages / Static)" --> ZeroServer["Zero-Server Dual Transport"]
-
-    ZeroServer --> BC["BroadcastChannel<br/>openretro:p2p:&lt;roomId&gt;<br/>(&lt;1ms same-browser multi-tab sync)"]
-    ZeroServer --> Trystero["Trystero WebRTC Mesh<br/>appId='openretro-v1', password=keyString<br/>(direct internet P2P DataChannels)"]
+    CheckLocal -- "Yes (Local Dev)" --> LocalWS["Local Dev WebSocket Proxy<br/>ws://localhost:5173/ws/&lt;roomId&gt;<br/>→ wrangler dev (:8787)"]
+    CheckLocal -- "No (Pure Static Fallback)" --> ZeroServer["Zero-Server Dual Transport<br/>• BroadcastChannel (same browser, &lt;1ms)<br/>• Trystero WebRTC Mesh (Nostr signaling)"]
 ```
 
-### How Two Browsers Discover & Connect Over the Internet With Zero Backend
+### Why Cloudflare Workers + Durable Objects Solves Cross-Network Joins
 
-WebRTC allows browsers to stream encrypted bytes **directly to each other**, but they need a lightweight discovery step (**signaling**) to exchange SDP session descriptions and ICE network candidates. OpenRetro uses **`trystero` over public Nostr WebSocket relays** strictly for that initial handshake:
+Pure STUN-only WebRTC P2P works well on the same device or open home networks, but often fails when teammates are behind ISP **CGNAT**, **Symmetric NAT**, mobile hotspots, or corporate firewalls that block direct UDP hole-punching.
+
+With `apps/relay` deployed on Cloudflare Workers:
+- Every browser opens one standard **`wss://` (TLS over TCP port 443)** WebSocket — the exact same port as normal HTTPS web traffic, so it passes through ~99.9% of office Wi-Fi, VPNs, and mobile carriers.
+- The relay is **100% blind and stateless**: it validates the request, forwards opaque AES-256-GCM binary frames to other sockets in the same room, and stores **zero bytes** on disk.
+
+### Inside the Cloudflare Worker & `RetroRoom` Durable Object
+
+```mermaid
+flowchart TB
+    Client["Browser on https://siddik7181.github.io/retro/<br/>GET wss://openretro-relay.&lt;sub&gt;.workers.dev/ws/&lt;roomId&gt;"] --> Worker["Cloudflare Worker fetch()<br/>(runs at nearest global edge PoP)"]
+
+    Worker --> Health{"Path === /health?"}
+    Health -- "Yes" --> Ok200["200 'ok'<br/>Access-Control-Allow-Origin: *"]
+
+    Health -- "No" --> Route{"Matches /ws/:roomId?"}
+    Route -- "No" --> R404["404 Not found"]
+
+    Route -- "Yes" --> OriginCheck{"Origin allowed by<br/>env.ALLOWED_ORIGINS?"}
+    OriginCheck -- "No" --> R403["403 Forbidden origin<br/>(DO never wakes up!)"]
+
+    OriginCheck -- "Yes" --> Valid{"Valid roomId regex &<br/>Upgrade: websocket?"}
+    Valid -- "No" --> R400["400 / 426 Rejected"]
+
+    Valid -- "Yes" --> RouteDO["env.ROOMS.get(env.ROOMS.idFromName(roomId))"]
+    RouteDO --> DO["RetroRoom Durable Object<br/>(1 isolated instance per roomId)"]
+
+    DO --> Cap{"Active sockets &lt; 100?"}
+    Cap -- "No" --> R429["429 Room is full"]
+    Cap -- "Yes" --> Accept["this.ctx.acceptWebSocket(server)<br/>101 Switching Protocols"]
+
+    Accept --> Loop{"Incoming frame"}
+    Loop -- "Text 'ping' (every 25s)" --> AutoPong["Cloudflare Edge Auto-Response → 'pong'<br/>(DO stays HIBERNATED = $0 CPU!)"]
+    Loop -- "Binary ArrayBuffer<br/>(1B .. 256KB)" --> FanOut["Broadcast opaque ciphertext to<br/>all other sockets in this.ctx.getWebSockets()"]
+    Loop -- "Non-binary / &gt;256KB" --> Ignore["Ignored"]
+```
+
+<details>
+<summary><strong>Deep Dive: Zero-Server P2P Fallback Mode (When <code>VITE_RELAY_URL</code> Is Unset)</strong></summary>
+
+If someone deploys OpenRetro purely as a static site without a relay (`VITE_RELAY_URL` unset), `EncryptedYjsProvider` automatically falls back to `connectP2P()`:
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant A as Alice's Browser
     participant Nostr as Public Nostr WSS Relays<br/>(Signaling ONLY)
-    participant STUN as STUN Server<br/>(NAT Discovery)
+    participant STUN as STUN Server
     participant B as Bob's Browser
 
-    A->>STUN: What is my public IP:port?
-    STUN-->>A: ICE candidate(s)
-    A->>Nostr: joinRoom({ appId: 'openretro-v1', password: keyString }, roomId)<br/>Publish encrypted SDP Offer + ICE candidates
-
-    B->>STUN: What is my public IP:port?
-    STUN-->>B: ICE candidate(s)
-    B->>Nostr: Subscribe to room topic (hashed appId + roomId)
-    Nostr-->>B: Forward encrypted SDP Offer
-    B->>Nostr: Publish encrypted SDP Answer + ICE candidates
-    Nostr-->>A: Forward encrypted SDP Answer
-
-    Note over A,B: ICE Hole-Punching establishes direct UDP/DTLS tunnel through NATs
-    A->>B: Direct WebRTC DataChannel (DTLS 1.2/1.3 + SCTP) — AES-256-GCM frames
-    B->>A: Direct WebRTC DataChannel (DTLS 1.2/1.3 + SCTP) — AES-256-GCM frames
-    Note over A,B: Public Nostr relays are NO LONGER in the data path! Action channel 'y' carries Yjs frames
+    A->>STUN: Discover public IP:port (ICE candidates)
+    A->>Nostr: joinRoom({ appId: 'openretro-v1', password: keyString }, roomId)
+    B->>Nostr: Subscribe to room topic & exchange encrypted SDP Offer/Answer
+    Note over A,B: Direct WebRTC DataChannel opens (when NAT allows UDP hole-punching)
+    A->>B: AES-256-GCM encrypted Yjs frames over DTLS DataChannel
+    Note over A,B: BroadcastChannel also mirrors frames across same-browser tabs in &lt;1ms
 ```
 
-In a room with multiple teammates, `trystero` maintains a **full peer-to-peer mesh** (every browser connects directly to every other browser, ideal for typical 2–25 person retro teams) while `BroadcastChannel` mirrors frames locally across tabs in the same browser in under 1ms.
+</details>
 
 ---
 
-## 6. Wire Frame Format & Double Encryption (AES-256-GCM + DTLS)
+## 6. Multi-Team / Multi-Room Isolation, Hibernation & $0 Free-Tier Economics
 
-Even though WebRTC DataChannels encrypt packets with DTLS in transit, OpenRetro encrypts **every single Yjs sync and awareness frame at the application layer** before sending it over WebRTC, `BroadcastChannel`, or a WebSocket relay:
+### How Multiple Teams Run Concurrent Retros on One Worker
+
+Cloudflare **Durable Objects** automatically create one isolated stateful router per unique `roomId` via `env.ROOMS.idFromName(roomId)`:
+
+```mermaid
+flowchart TB
+    Edge["Cloudflare Global Edge · openretro-relay Worker"]
+    Edge -- "/ws/room_TeamA_9xK2" --> DO_A
+    Edge -- "/ws/room_TeamB_4mQ8" --> DO_B
+    Edge -- "/ws/room_TeamC_7pL1" --> DO_C
+
+    subgraph DO_A["RetroRoom DO · Team A (up to 100 peers)"]
+        A1["Alice"] --- A2["Bob"] --- A3["Carol"]
+    end
+
+    subgraph DO_B["RetroRoom DO · Team B (up to 100 peers)"]
+        B1["Dave"] --- B2["Eve"]
+    end
+
+    subgraph DO_C["RetroRoom DO · Team C (Hibernated / Idle)"]
+        C1["Frank (25s ping ↔ edge pong, $0 wake)"]
+    end
+```
+
+- **Strict Isolation:** Team A's `RetroRoom` only holds sockets connected to Team A's `roomId`. Frames can never leak between rooms — and even if two rooms somehow touched, each room has its own independent 256-bit AES-GCM `#<key>`.
+- **Independent Scaling:** Each room runs in its own Durable Object across Cloudflare's network. Fifty teams running retros simultaneously never block or slow down one another.
+- **Zero-Wake Keepalive (`ping` → `pong`):** `EncryptedYjsProvider` sends a 4-byte `'ping'` text frame every `25s` (`WS_KEEPALIVE_MS`) so aggressive office NATs/proxies don't kill idle TCP sockets. `RetroRoom` registers `ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))`, so Cloudflare's edge answers `'pong'` directly **without waking the Durable Object JS isolate**.
+- **Automatic Cleanup:** When the last participant closes their tab, zero sockets remain and Cloudflare evicts the Durable Object from memory — nothing is ever written to SQLite, KV, or disk.
+
+### Why It Runs for $0/Month on Cloudflare's Free Tier
+
+| Feature / Limit | Cloudflare Workers Free Plan | How OpenRetro Uses It |
+| --- | --- | --- |
+| **Durable Objects storage class** | Free with SQLite-backed DOs (`new_sqlite_classes`) | Configured in [`apps/relay/wrangler.jsonc`](../apps/relay/wrangler.jsonc) (`"new_sqlite_classes": ["RetroRoom"]`), zero DB rows written |
+| **Daily request allowance** | **100,000 requests / day** | Opening 1 socket = 1 request; Durable Object WebSocket Hibernation bills incoming messages at a **20:1 ratio** (20 incoming WS frames = 1 request) and **outgoing broadcasts are free** |
+| **Idle room duration** | **13,000 GB-s / day** | Hibernation puts rooms to sleep between edits; keepalive `ping/pong` wakes zero JS |
+| **Typical team retro usage** | ~1,000–3,000 encrypted frames for a 10-person, 1-hour retro | Comfortably supports **dozens of concurrent team retros every day** for **$0** |
+| **Billing safety** | Hard daily caps (no credit card required) | If quota is ever hit, Cloudflare rejects excess traffic until the next UTC day — **zero surprise bills** |
+
+---
+
+## 7. Wire Frame Format & Double Encryption (AES-256-GCM + TLS 1.3)
+
+Every Yjs sync and awareness frame is encrypted in the browser **before** touching the network, giving **two layers of encryption** (`AES-256-GCM` end-to-end + `TLS 1.3` over `wss://` or `DTLS` over WebRTC):
 
 ```mermaid
 flowchart LR
     Payload["Plaintext Yjs Message<br/>[varUint msgType (0|1|2)] + [Yjs bytes]"] --> IV["Generate fresh<br/>12-byte random IV"]
     IV --> AES["Web Crypto<br/>AES-256-GCM Encrypt<br/>(key from URL #fragment)"]
     AES --> Frame["Binary Wire Frame<br/>[12B IV] + [Ciphertext] + [16B GCM Tag]"]
-    Frame --> Wire["Sent over WebRTC DataChannel<br/>/ BroadcastChannel / WSS Relay"]
+    Frame --> Wire["Sent over wss:// :443<br/>(Cloudflare Relay only sees opaque bytes)"]
     Wire --> Decrypt["Recipient: AES-256-GCM Decrypt<br/>(verifies 16B auth tag)"]
     Decrypt -- "Valid key & untampered" --> Apply["Decode msgType & apply to Y.Doc / Awareness"]
     Decrypt -- "Wrong key or tampered" --> Drop["Silently dropped"]
@@ -247,7 +322,7 @@ Plaintext Payload (inside AES-256-GCM):
 │                      │   • SyncStep2 (exact missing CRDT updates)            │
 │                      │   • Update    (incremental delta from a live edit)    │
 ├──────────────────────┼───────────────────────────────────────────────────────┤
-│ 1 = MSG_AWARENESS    │ y-protocols/awareness update (clientID, name, color)  │
+│ 1 = MSG_AWARENESS    │ y-protocols/awareness update (clientID, name, avatar) │
 ├──────────────────────┼───────────────────────────────────────────────────────┤
 │ 2 = QUERY_AWARENESS  │ Empty body — prompts peer(s) to reply with awareness  │
 └──────────────────────┴───────────────────────────────────────────────────────┘
@@ -266,29 +341,38 @@ Encrypted Wire Frame (sent on the network):
 
 ---
 
-## 7. Peer Join Sync, Live Edits & Anti-Loop Guard
+## 8. Peer Join Sync, Reconnect Reconciliation & Anti-Loop Guard
 
-### A. Initial Sync Handshake When a New Teammate Joins
+### A. Initial Sync Handshake Over Cloudflare Relay (New Joiner or Reconnecting Peer)
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Host as Alice (Host · Has Full Room)
-    participant Joiner as Bob (New Peer · Empty Y.Doc)
+    participant Host as Alice (Host · Full Y.Doc)
+    participant Relay as Cloudflare RetroRoom DO<br/>(Blind Binary Fan-Out)
+    participant Joiner as Bob (New Joiner · Empty Y.Doc)
 
-    Note over Host,Joiner: WebRTC DataChannel opens → room.onPeerJoin(bobPeerId) fires
-    Host->>Joiner: [AES-GCM] MSG_SYNC · SyncStep1 (Alice's state vector)
-    Host->>Joiner: [AES-GCM] MSG_AWARENESS (Alice's avatar & name)
-    Host->>Joiner: [AES-GCM] MSG_QUERY_AWARENESS
+    Joiner->>Relay: WSS Upgrade /ws/{roomId} (Origin: https://siddik7181.github.io)
+    Relay-->>Joiner: 101 Switching Protocols
 
-    Joiner->>Host: [AES-GCM] MSG_AWARENESS (Bob's avatar & name)
-    Joiner->>Host: [AES-GCM] MSG_SYNC · SyncStep1 (Bob's empty state vector)
+    Note over Joiner: ws.onopen → sendInitialSync()
+    Joiner->>Relay: [AES-GCM] MSG_SYNC · SyncStep1 (empty state vector)
+    Relay->>Host: Forward opaque binary frame
+    Joiner->>Relay: [AES-GCM] MSG_AWARENESS (Bob's name & avatar)
+    Relay->>Host: Forward opaque binary frame
+    Joiner->>Relay: [AES-GCM] MSG_QUERY_AWARENESS
+    Relay->>Host: Forward opaque binary frame
 
-    Note over Host: syncProtocol.readSyncMessage() computes minimal delta
-    Host->>Joiner: [AES-GCM] MSG_SYNC · SyncStep2 (unicast to Bob: full room state)
+    Note over Host: Decrypts SyncStep1 → computes minimal delta (SyncStep2)
+    Host->>Relay: [AES-GCM] MSG_SYNC · SyncStep2 (full room state)
+    Relay->>Joiner: Forward opaque binary frame
+    Host->>Relay: [AES-GCM] MSG_AWARENESS (Alice's name & avatar)
+    Relay->>Joiner: Forward opaque binary frame
 
-    Note over Joiner: Applies update → initialized = true → Live board renders!
+    Note over Joiner: Decrypts & applies SyncStep2 → initialized = true → Live board renders!
 ```
+
+*Reconnect reconciliation:* If a peer briefly drops offline and reconnects (or refreshes from `sessionStorage`) while `doc.store.clients.size > 0`, `sendInitialSync()` also pushes `Y.encodeStateAsUpdate(this.doc)` so any offline edits reconcile bidirectionally in a single round-trip.
 
 ### B. Live Edit Propagation & Preventing Broadcast Loops
 
@@ -296,12 +380,14 @@ sequenceDiagram
 sequenceDiagram
     participant UI_A as Alice UI
     participant Doc_A as Alice Y.Doc + Provider
+    participant Relay as Cloudflare RetroRoom DO
     participant Doc_B as Bob Y.Doc + Provider
     participant UI_B as Bob UI
 
     UI_A->>Doc_A: addCard() (origin = null)
-    Note over Doc_A: handleDocUpdate fires:<br/>1) scheduleLocalSave() (400ms debounce)<br/>2) origin !== this → encrypt & broadcast
-    Doc_A->>Doc_B: [AES-GCM] MSG_SYNC · Update (card delta)
+    Note over Doc_A: handleDocUpdate fires:<br/>1) scheduleLocalSave() (400ms debounce)<br/>2) origin !== this → encrypt & send to relay
+    Doc_A->>Relay: [AES-GCM] MSG_SYNC · Update (card delta)
+    Relay->>Doc_B: Fan-out to all peers except sender
     Note over Doc_B: handleIncomingFrame:<br/>1) decryptFrame()<br/>2) readSyncMessage(..., doc, origin=this)
     Note over Doc_B: handleDocUpdate fires:<br/>1) scheduleLocalSave()<br/>2) origin === this → STOP (no re-broadcast!)
     Doc_B->>UI_B: readSnapshot(doc) → React re-renders with Alice's card
@@ -312,13 +398,28 @@ sequenceDiagram
 
 - Every peer’s `Y.Doc` has a unique numeric `clientID` and an incrementing logical clock.
 - Concurrent mutations (two people posting cards, moving cards, casting votes, or toggling action items at the exact same millisecond) are encoded as commutative, idempotent CRDT operations keyed by `(clientID, clock)`.
-- Even if WebRTC packets arrive out of order or after a brief disconnect, every browser deterministically converges to the exact same state without locks or a central server.
+- Even if packets arrive out of order or after a brief network drop (with exponential backoff reconnect `500ms → 5s`), every browser deterministically converges to the exact same state without locks or a central database.
 
 </details>
 
 ---
 
-## 8. 6-Step Retrospective & Team Radar Interactive State Flow
+## 9. Security & Threat Model (Public Relay URL & `ALLOWED_ORIGINS`)
+
+Because browsers must know the WebSocket endpoint to connect, `VITE_RELAY_URL` (`wss://openretro-relay.<subdomain>.workers.dev`) is compiled into the public frontend bundle at build time. Here is the exact threat model:
+
+| Threat | Protected? | How It's Handled |
+| --- | :---: | --- |
+| **Reading or tampering with room contents** | **Blocked** | End-to-end AES-256-GCM encryption; the `#<key>` URL fragment never leaves browsers. The relay sees only ciphertext and stores nothing. |
+| **Cloudflare account takeover / leaked tokens** | **Blocked** | No Cloudflare credentials or tokens exist in the repo or frontend JS. Relay deploys via local `wrangler` OAuth or private CI secrets. |
+| **Surprise cloud bill from spam/traffic spikes** | **Blocked** | Cloudflare Workers Free Tier enforces hard daily caps with no billing card attached. |
+| **Third-party websites piggybacking on your relay** | **Blocked** | `ALLOWED_ORIGINS` Worker secret (e.g. `https://siddik7181.github.io`) checked in `fetch()` before waking any Durable Object. Browsers lock `Origin` so page JS cannot forge it; mismatches get `403 Forbidden`. |
+| **Oversized payload / room flooding** | **Capped** | `MAX_FRAME_BYTES = 256 KB`, `MAX_PEERS_PER_ROOM = 100`, strict `ROOM_ID_RE`, and Cloudflare L3/L4/L7 DDoS protection. |
+| **Targeted non-browser script spoofing `Origin`** | *Mitigable* | Optional next layers if ever needed: per-socket frame rate limiting inside `RetroRoom`, free invisible **Cloudflare Turnstile** (`siteverify`) before WS upgrade, or a custom domain with Cloudflare Bot Fight Mode / WAF rules. |
+
+---
+
+## 10. 6-Step Retrospective & Team Radar Interactive State Flow
 
 ```mermaid
 stateDiagram-v2
@@ -378,7 +479,7 @@ stateDiagram-v2
 
 ---
 
-## 9. Host Authority, No Self-Voting & Synced Timer
+## 11. Host Authority, No Self-Voting & Synced Timer
 
 ```mermaid
 flowchart TD
@@ -412,41 +513,56 @@ flowchart TD
 
 ---
 
-## 10. Refresh Resilience, Optional Relay & Ephemeral Lifecycle
+## 12. Refresh Resilience, Deployment Pipeline & Ephemeral Lifecycle
+
+```mermaid
+flowchart LR
+    Code["Push to main"] --> GHActions["GitHub Actions<br/>.github/workflows/pages.yml"]
+    GHVars["GitHub Repo Variable<br/>vars.VITE_RELAY_URL"] --> GHActions
+    GHActions --> Build["npm run build -w apps/web<br/>(bakes wss:// relay URL)"]
+    Build --> GHPages["GitHub Pages ($0)<br/>https://siddik7181.github.io/retro/"]
+
+    RelayCode["apps/relay"] --> Wrangler["npx wrangler deploy"]
+    CFSecret["Cloudflare Worker Secret<br/>ALLOWED_ORIGINS"] --> CFEdge
+    Wrangler --> CFEdge["Cloudflare Workers Free Tier ($0)<br/>RetroRoom SQLite Durable Object"]
+
+    GHPages -. "wss:// :443 (AES-256-GCM)" .-> CFEdge
+```
 
 <details>
 <summary><strong>Deep Dive: Refresh Recovery (<code>sessionStorage</code>) & Teardown</strong></summary>
 
 1. Every `Y.Doc` update schedules a **400ms debounced** `Y.encodeStateAsUpdate(doc)` save into `sessionStorage['openretro:doc:<roomId>']`.
-2. If you press **Refresh (`F5`)**, the `EncryptedYjsProvider` constructor calls `restoreFromSessionStorage()` *before* connecting to peers — so even a solo host never loses their board on reload.
-3. Clicking **Leave** calls `clearLocalSnapshot()` and `destroy()`, which broadcasts an Awareness removal (`removeAwarenessStates`) so your avatar disappears for teammates right away.
-4. Closing the tab automatically destroys `sessionStorage`. Once the last participant leaves, **zero copies of the room exist anywhere**.
+2. If you press **Refresh (`F5`)**, the `EncryptedYjsProvider` constructor calls `restoreFromSessionStorage()` *before* connecting to the relay — so even a solo host never loses their board on reload, and on reconnect `sendInitialSync()` reconciles bidirectionally with teammates.
+3. Clicking **Leave** calls `clearLocalSnapshot()` and `destroy()`, which clears the keepalive timer and broadcasts an Awareness removal (`removeAwarenessStates`) so your avatar disappears for teammates right away.
+4. Closing the tab automatically destroys `sessionStorage`. Once the last participant leaves, Cloudflare evicts the idle `RetroRoom` Durable Object and **zero copies of the room exist anywhere**.
 
 </details>
 
 <details>
-<summary><strong>Deep Dive: Zero-Server P2P vs. Optional Cloudflare Relay (<code>apps/relay</code>)</strong></summary>
+<summary><strong>Deep Dive: Cloudflare Relay vs. Zero-Server P2P Comparison</strong></summary>
 
-| Dimension | Zero-Server P2P (GitHub Pages Default) | Optional Relay (`VITE_RELAY_URL` + `apps/relay`) |
+| Dimension | Cloudflare Workers Relay (Live Production) | Zero-Server P2P Fallback (No `VITE_RELAY_URL`) |
 | --- | --- | --- |
-| Backend required | None ($0 GitHub Pages static site) | ~80-line Cloudflare Worker + Durable Object (Free Tier) |
-| Data path | Direct browser-to-browser WebRTC DataChannels + `BroadcastChannel` | Fan-out over `wss://` port 443 (`RetroRoom` DO) |
-| Encryption | AES-256-GCM (app layer) + DTLS (WebRTC) + password-protected Nostr signaling | AES-256-GCM (app layer) + TLS 1.3 (`wss://`) |
-| Server visibility | No OpenRetro server exists | Blind relay: only sees opaque binary frames (max 256 KB, max 100 peers/room), stores nothing |
-| Strict corporate VPN / symmetric NAT | May be blocked if UDP P2P is denied without TURN | ~99.9% reliable over standard HTTPS/WSS `:443` |
+| Backend required | ~100-line Cloudflare Worker + SQLite Durable Object (**$0 Free Tier**) | None ($0 static site only) |
+| Data path | Fan-out over `wss://` port 443 (`RetroRoom` DO) with edge `ping/pong` hibernation | Direct WebRTC DataChannels (`trystero` Nostr signaling) + `BroadcastChannel` |
+| Encryption | AES-256-GCM (app layer) + TLS 1.3 (`wss://`) | AES-256-GCM (app layer) + DTLS (WebRTC) + password-protected Nostr signaling |
+| Server visibility | Blind relay: opaque ciphertext only (max 256 KB/frame, max 100 peers/room), zero storage | No OpenRetro server exists |
+| Strict office Wi-Fi / CGNAT / VPN | **~99.9% reliable** over standard HTTPS/WSS `:443` | May stall if UDP hole-punching is blocked without TURN |
 
 </details>
 
 ---
 
-## 11. Source Code Map
+## 13. Source Code Map
 
 | File | Responsibility |
 | --- | --- |
 | [`apps/web/src/App.tsx`](../apps/web/src/App.tsx) | Root shell, mandatory entry `NamePromptModal`, hash routing, room creation & bootstrap |
 | [`apps/web/src/sync/crypto.ts`](../apps/web/src/sync/crypto.ts) | `roomId` / `AES-256-GCM` key generation, base64url helpers, `encryptFrame` / `decryptFrame` |
-| [`apps/web/src/sync/provider.ts`](../apps/web/src/sync/provider.ts) | `EncryptedYjsProvider` (WebRTC `trystero` + `BroadcastChannel` + optional WS relay, anti-loop guard, `sessionStorage` backup) |
-| [`apps/web/src/sync/useRoom.ts`](../apps/web/src/sync/useRoom.ts) | React hook binding `Y.Doc`, Awareness participant roster, and tab-scoped identity |
+| [`apps/web/src/sync/provider.ts`](../apps/web/src/sync/provider.ts) | `EncryptedYjsProvider` (`resolveWsUrl` normalization, 25s WSS keepalive, reconnect sync, P2P fallback, anti-loop guard, `sessionStorage` backup) |
+| [`apps/web/src/sync/useRoom.ts`](../apps/web/src/sync/useRoom.ts) | React hook binding `Y.Doc`, Awareness participant roster, unique avatar collision resolution, and tab-scoped identity |
+| [`apps/web/src/components/ui/UserAvatar.tsx`](../apps/web/src/components/ui/UserAvatar.tsx) | Illustrated avatar generator, room-wide uniqueness & deterministic collision helpers |
 | [`apps/web/src/model/store.ts`](../apps/web/src/model/store.ts) | All CRDT mutations (`initRetroDoc`, `initRadarDoc`, `setFacilitator`, `isOwnVoteTarget`, `castVote`, grouping, timer, icebreaker, radar) |
 | [`apps/web/src/model/types.ts`](../apps/web/src/model/types.ts) | TypeScript contracts for `RoomSnapshot`, `RetroCard`, `CardGroup`, `IcebreakerState`, and Radar models |
 | [`apps/web/src/model/icebreakers.ts`](../apps/web/src/model/icebreakers.ts) | 2,500+ unique personal warm-up questions |
@@ -454,4 +570,6 @@ flowchart TD
 | [`apps/web/src/components/TopBar.tsx`](../apps/web/src/components/TopBar.tsx) | Connection dot, synced countdown timer, presence popover, host-only transfer, 6-step stepper |
 | [`apps/web/src/components/RetroBoard.tsx`](../apps/web/src/components/RetroBoard.tsx) | All 6 interactive retrospective stages (Icebreaker, Comments, Drag-and-drop Group, Vote, Action Plan, Close/ROTI) |
 | [`apps/web/src/components/RadarBoard.tsx`](../apps/web/src/components/RadarBoard.tsx) | Live Team Radar scoring controls and inline SVG spider chart |
-| [`apps/relay/src/index.ts`](../apps/relay/src/index.ts) | Optional stateless Cloudflare Durable Object WebSocket relay |
+| [`apps/relay/src/index.ts`](../apps/relay/src/index.ts) | Stateless Cloudflare Worker + `RetroRoom` Hibernatable WebSocket Durable Object with `ALLOWED_ORIGINS` & zero-wake `ping/pong` |
+| [`apps/relay/wrangler.jsonc`](../apps/relay/wrangler.jsonc) | Cloudflare Workers Free Tier config (`new_sqlite_classes: ["RetroRoom"]`) |
+| [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) | GitHub Pages build & deploy pipeline injecting `vars.VITE_RELAY_URL` |
