@@ -3,7 +3,7 @@
 **100% human, live synchronous retrospectives & Team Radars.**  
 No accounts. No AI. No paywalls. No database. Runs at **$0/month** on Cloudflare's Free Tier and works through strict corporate VPNs and firewalls.
 
-**Live App:** [https://interlude-2l6.pages.dev/](https://interlude-2l6.pages.dev/)
+**Live App:** [https://interludehq.pages.dev/](https://interludehq.pages.dev/)
 
 ## Features
 
@@ -72,7 +72,7 @@ npm test         # Run unit tests (crypto, Yjs store, exporters)
 2. **Build & deploy the frontend** (Cloudflare Pages, GitHub Pages, Netlify, or any static host):
    ```bash
    VITE_RELAY_URL=wss://interlude-relay.<your-subdomain>.workers.dev npm run build -w apps/web
-   npx wrangler pages deploy apps/web/dist --project-name interlude
+   npx wrangler pages deploy apps/web/dist --project-name interludehq
    ```
 
 ## License
