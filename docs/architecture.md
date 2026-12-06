@@ -2,7 +2,7 @@
 
 > Looking for the full interactive end-to-end flow with Mermaid diagrams, crypto wire format, and sync walkthroughs? See **[`docs/how-it-works.md`](how-it-works.md)**.
 
-An open-source, clean-room, **100% free** and **100% human-driven** live agile retrospective and team health radar tool.
+A clean-room, **100% free** and **100% human-driven** live agile retrospective and team health radar tool.
 
 ## Core Principles
 

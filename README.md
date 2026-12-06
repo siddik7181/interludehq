@@ -1,9 +1,9 @@
 # Interlude
 
-**Open-source, 100% human, live synchronous retrospectives & Team Radars.**  
+**100% human, live synchronous retrospectives & Team Radars.**  
 No accounts. No AI. No paywalls. No database. Runs at **$0/month** on Cloudflare's Free Tier and works through strict corporate VPNs and firewalls.
 
-**Live App:** [https://siddik7181.github.io/retro/](https://siddik7181.github.io/retro/)
+**Live App:** [https://interlude-2l6.pages.dev/](https://interlude-2l6.pages.dev/)
 
 ## Features
 

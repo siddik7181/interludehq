@@ -65,7 +65,7 @@
 - Render real-time averaged **inline SVG spider chart** (zero heavy chart library) with per-axis min/max spread and CSV/Markdown/SVG export.
 - **Verification**: Scores from multiple tabs update the SVG spider chart live and export cleanly.
 
-## Step 7: Open-Source Packaging & $0 Deployment
+## Step 7: Packaging & $0 Deployment
 - Add GitHub Actions workflows:
   - Deploy `apps/web` to Cloudflare Pages or GitHub Pages.
   - Deploy `apps/relay` to Cloudflare Workers Free Tier via `wrangler deploy`.

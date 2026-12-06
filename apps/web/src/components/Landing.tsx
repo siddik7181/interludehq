@@ -86,7 +86,7 @@ export function Landing({ userName, userAvatarSeed, onEditName, onCreateRoom }: 
       <nav className="mx-auto flex max-w-4xl items-center justify-between px-6 py-4">
         <div className="flex items-center gap-2 text-xs font-medium text-[var(--fg-secondary)]">
           <Lock className="h-3.5 w-3.5 text-[var(--fg-primary)]" />
-          <span>E2E Encrypted · Open Source</span>
+          <span>End-to-End Encrypted</span>
         </div>
         <div className="flex items-center gap-2">
           {userName && (

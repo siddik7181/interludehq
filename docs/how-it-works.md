@@ -2,7 +2,7 @@
 
 > **Live App:** [https://siddik7181.github.io/retro/](https://siddik7181.github.io/retro/)  
 > **Live Relay (Blind E2EE WSS):** Cloudflare Workers + Durable Objects (`apps/relay`, $0 Free Tier)  
-> **Design Philosophy:** 100% open source · 100% human (zero AI) · zero accounts · zero database · end-to-end encrypted · $0 hosting.
+> **Design Philosophy:** 100% free · 100% human (zero AI) · zero accounts · zero database · end-to-end encrypted · $0 hosting.
 
 This document walks through **everything** that happens inside Interlude — from opening the URL and generating an encrypted room link, through the **Cloudflare Workers + Durable Objects** blind WebSocket relay (and $0 Free Tier scaling/hibernation), security guarantees, host/voting rules, to session export and teardown.
 
