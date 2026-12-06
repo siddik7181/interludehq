@@ -30,6 +30,7 @@ const DEFAULT_ICEBREAKER: IcebreakerState = {
   speakerId: null,
   speakerName: null,
   speakerColor: null,
+  speakerAvatarSeed: null,
   question: 'What is a small thing that always makes your day better?',
   askedIds: [],
 };
@@ -190,7 +191,7 @@ export function shuffleIcebreakerQuestion(doc: Y.Doc): void {
 
 export function pickIcebreakerSpeaker(
   doc: Y.Doc,
-  person: { id: string; name: string; color: string },
+  person: { id: string; name: string; color: string; avatarSeed?: string },
   options?: { newQuestion?: boolean },
 ): void {
   const snap = readSnapshot(doc);
@@ -202,6 +203,7 @@ export function pickIcebreakerSpeaker(
     speakerId: person.id,
     speakerName: person.name,
     speakerColor: person.color,
+    speakerAvatarSeed: person.avatarSeed ?? null,
     question: options?.newQuestion
       ? pickNextQuestion(snap.icebreaker.question)
       : snap.icebreaker.question,
@@ -211,8 +213,8 @@ export function pickIcebreakerSpeaker(
 
 export function pickRandomIcebreakerSpeaker(
   doc: Y.Doc,
-  people: Array<{ id: string; name: string; color: string }>,
-): { id: string; name: string; color: string } | null {
+  people: Array<{ id: string; name: string; color: string; avatarSeed?: string }>,
+): { id: string; name: string; color: string; avatarSeed?: string } | null {
   if (people.length === 0) return null;
   const snap = readSnapshot(doc);
   const asked = new Set(snap.icebreaker.askedIds);
@@ -233,6 +235,7 @@ export function pickRandomIcebreakerSpeaker(
     speakerId: chosen.id,
     speakerName: chosen.name,
     speakerColor: chosen.color,
+    speakerAvatarSeed: chosen.avatarSeed ?? null,
     question: pickNextQuestion(snap.icebreaker.question),
     askedIds: [...nextAsked, chosen.id],
   } satisfies IcebreakerState);
@@ -245,6 +248,7 @@ export function resetIcebreakerRound(doc: Y.Doc): void {
     speakerId: null,
     speakerName: null,
     speakerColor: null,
+    speakerAvatarSeed: null,
     question: pickNextQuestion(snap.icebreaker.question),
     askedIds: [],
   } satisfies IcebreakerState);
@@ -309,7 +313,13 @@ export function resetTimer(doc: Y.Doc): void {
 
 export function addCard(
   doc: Y.Doc,
-  params: { columnId: string; authorId: string; authorName: string; content: string },
+  params: {
+    columnId: string;
+    authorId: string;
+    authorName: string;
+    authorAvatarSeed?: string;
+    content: string;
+  },
 ): string {
   const text = params.content.trim();
   if (!text) return '';
@@ -320,6 +330,7 @@ export function addCard(
     groupId: null,
     authorId: params.authorId,
     authorName: params.authorName,
+    ...(params.authorAvatarSeed ? { authorAvatarSeed: params.authorAvatarSeed } : {}),
     content: text,
     createdAt: Date.now(),
   };

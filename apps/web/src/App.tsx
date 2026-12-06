@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { Toaster } from 'sonner';
+import { Shuffle } from 'lucide-react';
 import { generateRoomId, generateRoomKey } from './sync/crypto';
 import {
   buildRoomHash,
   loadLocalUser,
   parseRoomHash,
-  saveLocalUserName,
+  saveLocalUserProfile,
   useRoom,
   type LocalUser,
   type ParsedRoomHash,
@@ -17,6 +18,7 @@ import { TopBar } from './components/TopBar';
 import { RetroBoard } from './components/RetroBoard';
 import { RadarBoard } from './components/RadarBoard';
 import { BaseTooltip, Button, Input, ModalDialog } from './components/ui/primitives';
+import { UserAvatar } from './components/ui/UserAvatar';
 import { useTheme } from './lib/theme';
 
 function NamePromptModal({
@@ -24,6 +26,7 @@ function NamePromptModal({
   isJoiningRoom,
   canDismiss,
   initialName,
+  initialAvatarSeed,
   onClose,
   onSubmit,
 }: {
@@ -31,19 +34,24 @@ function NamePromptModal({
   isJoiningRoom: boolean;
   canDismiss: boolean;
   initialName: string;
+  initialAvatarSeed: string;
   onClose?: () => void;
-  onSubmit: (name: string) => void;
+  onSubmit: (name: string, avatarSeed: string) => void;
 }) {
   const [name, setName] = useState(initialName);
+  const [avatarSeed, setAvatarSeed] = useState(initialAvatarSeed);
 
   useEffect(() => {
-    if (open) setName(initialName);
-  }, [open, initialName]);
+    if (open) {
+      setName(initialName);
+      setAvatarSeed(initialAvatarSeed);
+    }
+  }, [open, initialName, initialAvatarSeed]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    onSubmit(name.trim());
+    onSubmit(name.trim(), avatarSeed);
   };
 
   return (
@@ -52,14 +60,31 @@ function NamePromptModal({
       onOpenChange={canDismiss ? (next) => !next && onClose?.() : undefined}
       title={
         canDismiss
-          ? 'Change your name'
+          ? 'Your profile'
           : isJoiningRoom
             ? 'Join live session'
             : 'Welcome to OpenRetro'
       }
-      description="Enter your display name so your team recognizes you. No account or sign-in required."
+      description="Pick your display name and avatar so your team recognizes you. No account or sign-in required."
     >
-      <form onSubmit={handleSubmit} className="space-y-3">
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex flex-col items-center gap-2.5 pt-1">
+          <UserAvatar
+            name={name || 'OpenRetro'}
+            seed={avatarSeed || name || 'OpenRetro'}
+            size={76}
+            className="ring-2 ring-[var(--border-hairline)] shadow-card"
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => setAvatarSeed(`av_${Math.random().toString(36).slice(2, 10)}`)}
+          >
+            <Shuffle className="h-3 w-3" />
+            Shuffle avatar
+          </Button>
+        </div>
         <Input
           type="text"
           autoFocus
@@ -70,7 +95,7 @@ function NamePromptModal({
           placeholder="Your name"
         />
         <Button type="submit" variant="primary" size="md" className="w-full">
-          {canDismiss ? 'Save name' : isJoiningRoom ? 'Continue to Room' : 'Continue'}
+          {canDismiss ? 'Save profile' : isJoiningRoom ? 'Continue to Room' : 'Continue'}
         </Button>
       </form>
     </ModalDialog>
@@ -82,12 +107,14 @@ function RoomView({
   user,
   pendingInit,
   onClearPendingInit,
+  onEditProfile,
   onLeave,
 }: {
   route: ParsedRoomHash;
   user: LocalUser;
   pendingInit: CreateRoomPayload | null;
   onClearPendingInit: () => void;
+  onEditProfile: () => void;
   onLeave: () => void;
 }) {
   const pendingRef = useRef(pendingInit);
@@ -136,6 +163,7 @@ function RoomView({
         participants={participants}
         currentUserId={user.id}
         status={status}
+        onEditProfile={onEditProfile}
         onLeave={handleLeave}
       />
 
@@ -159,6 +187,7 @@ function RoomView({
           participants={participants}
           currentUserId={user.id}
           currentUserName={user.name || 'Guest'}
+          currentUserAvatarSeed={user.avatarSeed || user.name}
         />
       )}
     </div>
@@ -189,9 +218,9 @@ export function App() {
     window.location.hash = buildRoomHash(roomId, keyString);
   };
 
-  const handleSetName = (name: string) => {
-    saveLocalUserName(name);
-    setUser((prev) => ({ ...prev, name }));
+  const handleSetProfile = (name: string, avatarSeed: string) => {
+    saveLocalUserProfile(name, avatarSeed);
+    setUser((prev) => ({ ...prev, name, avatarSeed }));
     setEditingName(false);
   };
 
@@ -223,13 +252,14 @@ export function App() {
         isJoiningRoom={Boolean(route)}
         canDismiss={Boolean(user.name)}
         initialName={user.name}
+        initialAvatarSeed={user.avatarSeed}
         onClose={() => setEditingName(false)}
-        onSubmit={handleSetName}
+        onSubmit={handleSetProfile}
       />
       {!route ? (
         <Landing
           userName={user.name}
-          userColor={user.color}
+          userAvatarSeed={user.avatarSeed}
           onEditName={() => setEditingName(true)}
           onCreateRoom={handleCreateRoom}
         />
@@ -240,6 +270,7 @@ export function App() {
           user={user}
           pendingInit={pendingInit}
           onClearPendingInit={() => setPendingInit(null)}
+          onEditProfile={() => setEditingName(true)}
           onLeave={handleLeave}
         />
       )}

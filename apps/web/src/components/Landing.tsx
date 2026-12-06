@@ -4,6 +4,7 @@ import { ArrowRight, Columns3, Lock, Plus, Radar, Trash2 } from 'lucide-react';
 import { RADAR_TEMPLATES, RETRO_TEMPLATES } from '../model/templates';
 import type { ColumnColor, ColumnDef, RadarAxis, SessionMode } from '../model/types';
 import { Button, Input, SelectMenu, ThemeToggle, type SelectOption } from './ui/primitives';
+import { UserAvatar } from './ui/UserAvatar';
 import { cn } from '../lib/cn';
 
 export interface CreateRoomPayload {
@@ -16,7 +17,7 @@ export interface CreateRoomPayload {
 
 interface LandingProps {
   userName: string;
-  userColor: string;
+  userAvatarSeed?: string;
   onEditName: () => void;
   onCreateRoom: (payload: CreateRoomPayload) => void;
 }
@@ -39,7 +40,7 @@ const COLOR_OPTIONS: SelectOption<ColumnColor>[] = [
   { value: 'slate', label: 'Stone', dotClass: SWATCH_DOT.slate },
 ];
 
-export function Landing({ userName, userColor, onEditName, onCreateRoom }: LandingProps) {
+export function Landing({ userName, userAvatarSeed, onEditName, onCreateRoom }: LandingProps) {
   const [mode, setMode] = useState<SessionMode>('retro');
   const [title, setTitle] = useState('Sprint Retrospective');
   const [selectedRetroId, setSelectedRetroId] = useState(RETRO_TEMPLATES[0].id);
@@ -92,13 +93,10 @@ export function Landing({ userName, userColor, onEditName, onCreateRoom }: Landi
             <button
               type="button"
               onClick={onEditName}
-              title="Change your name"
-              className="inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--fg-primary)] shadow-card transition hover:bg-[var(--bg-hover)]"
+              title="Edit name & avatar"
+              className="inline-flex h-8 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] py-1 pl-1 pr-3 text-xs font-medium text-[var(--fg-primary)] shadow-card transition hover:bg-[var(--bg-hover)]"
             >
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: userColor }}
-              />
+              <UserAvatar name={userName} seed={userAvatarSeed} size={22} />
               <span className="max-w-[10rem] truncate">{userName}</span>
             </button>
           )}

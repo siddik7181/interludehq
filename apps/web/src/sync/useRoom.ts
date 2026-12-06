@@ -19,6 +19,7 @@ export interface LocalUser {
   id: string;
   name: string;
   color: string;
+  avatarSeed: string;
 }
 
 export function loadLocalUser(): LocalUser {
@@ -33,11 +34,18 @@ export function loadLocalUser(): LocalUser {
     sessionStorage.setItem('openretro:ucolor', color);
   }
   const name = sessionStorage.getItem('openretro:uname') || '';
-  return { id, name, color };
+  const avatarSeed = sessionStorage.getItem('openretro:uavatar') || '';
+  return { id, name, color, avatarSeed };
 }
 
-export function saveLocalUserName(name: string): void {
+export function saveLocalUserProfile(name: string, avatarSeed: string): void {
   sessionStorage.setItem('openretro:uname', name.trim());
+  const cleanSeed = avatarSeed.trim();
+  if (cleanSeed) {
+    sessionStorage.setItem('openretro:uavatar', cleanSeed);
+  } else {
+    sessionStorage.removeItem('openretro:uavatar');
+  }
 }
 
 export interface ParsedRoomHash {
@@ -89,13 +97,16 @@ export function useRoom(
     const syncParticipants = () => {
       const list: Participant[] = [];
       provider.awareness.getStates().forEach((state, clientId) => {
-        const u = state?.user as { id?: string; name?: string; color?: string } | undefined;
+        const u = state?.user as
+          | { id?: string; name?: string; color?: string; avatarSeed?: string }
+          | undefined;
         if (u?.id && u?.name) {
           list.push({
             clientId,
             id: u.id,
             name: u.name,
             color: u.color || '#64748b',
+            avatarSeed: u.avatarSeed,
           });
         }
       });
@@ -121,8 +132,9 @@ export function useRoom(
       id: user.id,
       name: user.name,
       color: user.color,
+      avatarSeed: user.avatarSeed || user.name,
     });
-  }, [user.id, user.name, user.color, roomId]);
+  }, [user.id, user.name, user.color, user.avatarSeed, roomId]);
 
   const leaveRoom = () => {
     providerRef.current?.clearLocalSnapshot();

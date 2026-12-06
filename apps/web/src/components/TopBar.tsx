@@ -8,6 +8,7 @@ import {
   Link2,
   LogOut,
   Pause,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
@@ -26,6 +27,7 @@ import {
 import { RETRO_STEPS, type Participant, type RetroStep, type RoomSnapshot } from '../model/types';
 import type { ConnectionStatus } from '../sync/provider';
 import { Button, PopoverMenu, ThemeToggle, Tip } from './ui/primitives';
+import { UserAvatar } from './ui/UserAvatar';
 import { cn } from '../lib/cn';
 
 interface TopBarProps {
@@ -34,6 +36,7 @@ interface TopBarProps {
   participants: Participant[];
   currentUserId: string;
   status: ConnectionStatus;
+  onEditProfile: () => void;
   onLeave: () => void;
 }
 
@@ -50,6 +53,7 @@ export function TopBar({
   participants,
   currentUserId,
   status,
+  onEditProfile,
   onLeave,
 }: TopBarProps) {
   const [copied, setCopied] = useState(false);
@@ -173,15 +177,15 @@ export function TopBar({
                 type="button"
                 className="flex items-center gap-1.5 rounded-lg px-2 py-1 transition hover:bg-[var(--bg-hover)]"
               >
-                <div className="flex -space-x-1.5">
+                <div className="flex -space-x-2">
                   {participants.slice(0, 4).map((p) => (
-                    <span
+                    <UserAvatar
                       key={p.clientId}
-                      style={{ backgroundColor: p.color }}
-                      className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold text-white ring-2 ring-[var(--bg-canvas)]"
-                    >
-                      {p.name.slice(0, 2).toUpperCase()}
-                    </span>
+                      name={p.name}
+                      seed={p.avatarSeed}
+                      size={26}
+                      className="ring-2 ring-[var(--bg-canvas)]"
+                    />
                   ))}
                 </div>
                 <span className="text-xs font-medium tabular-nums text-[var(--fg-secondary)]">
@@ -197,45 +201,53 @@ export function TopBar({
             <div className="space-y-0.5">
               {participants.map((p) => {
                 const isFac = p.id === snapshot.facilitatorId;
+                const isMe = p.id === currentUserId;
                 return (
                   <div
                     key={p.clientId}
                     className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
                   >
                     <div className="flex items-center gap-2">
-                      <span
-                        style={{ backgroundColor: p.color }}
-                        className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold text-white"
-                      >
-                        {p.name.slice(0, 2).toUpperCase()}
-                      </span>
+                      <UserAvatar name={p.name} seed={p.avatarSeed} size={26} />
                       <span className="font-medium text-[var(--fg-primary)]">
                         {p.name}
-                        {p.id === currentUserId && (
+                        {isMe && (
                           <span className="ml-1 text-[var(--fg-muted)]">(you)</span>
                         )}
                       </span>
                     </div>
-                    {isFac ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-[var(--tag-amber-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--tag-amber-fg)]">
-                        <Crown className="h-2.5 w-2.5" />
-                        Host
-                      </span>
-                    ) : (
-                      isFacilitator && (
+                    <div className="flex items-center gap-1">
+                      {isMe && (
                         <button
                           type="button"
-                          onClick={() => {
-                            if (setFacilitator(doc, p.id, currentUserId)) {
-                              toast.success(`${p.name} is now host`);
-                            }
-                          }}
-                          className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[var(--fg-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--fg-primary)]"
+                          onClick={onEditProfile}
+                          title="Edit name & avatar"
+                          className="rounded-md p-1 text-[var(--fg-muted)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--fg-primary)]"
                         >
-                          Make host
+                          <Pencil className="h-3 w-3" />
                         </button>
-                      )
-                    )}
+                      )}
+                      {isFac ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--tag-amber-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--tag-amber-fg)]">
+                          <Crown className="h-2.5 w-2.5" />
+                          Host
+                        </span>
+                      ) : (
+                        isFacilitator && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (setFacilitator(doc, p.id, currentUserId)) {
+                                toast.success(`${p.name} is now host`);
+                              }
+                            }}
+                            className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[var(--fg-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--fg-primary)]"
+                          >
+                            Make host
+                          </button>
+                        )
+                      )}
+                    </div>
                   </div>
                 );
               })}

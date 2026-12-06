@@ -25,6 +25,7 @@ import {
 import { getAllIcebreakerQuestions, ICEBREAKER_QUESTION_COUNT } from './icebreakers';
 import { exportRadarCsv, exportRetroCsv, exportRetroMarkdown } from './export';
 import { RADAR_TEMPLATES, RETRO_TEMPLATES } from './templates';
+import { buildAvatarDataUri } from '../components/ui/UserAvatar';
 
 describe('Retro Yjs model & exports', () => {
   it('enforces per-voter vote budget and groups/ungroups cards cleanly', () => {
@@ -199,5 +200,17 @@ describe('Retro Yjs model & exports', () => {
     const mixedGroup = mergeCardsIntoGroup(doc, bob1, alice1)!;
     expect(isOwnVoteTarget(readSnapshot(doc), 'u1', mixedGroup)).toBe(false);
     expect(castVote(doc, 'u1', mixedGroup)).toBe(true);
+  });
+
+  it('generates deterministic local SVG avatars with no external URLs', () => {
+    const a1 = buildAvatarDataUri('Alice');
+    const a2 = buildAvatarDataUri('Alice');
+    const b1 = buildAvatarDataUri('Bob');
+    const fallback = buildAvatarDataUri('   ');
+
+    expect(a1.startsWith('data:image/svg+xml;utf8,')).toBe(true);
+    expect(a1).toBe(a2);
+    expect(a1).not.toBe(b1);
+    expect(fallback.startsWith('data:image/svg+xml;utf8,')).toBe(true);
   });
 });

@@ -15,6 +15,7 @@ export interface IcebreakerState {
   speakerId: string | null;
   speakerName: string | null;
   speakerColor: string | null;
+  speakerAvatarSeed?: string | null;
   question: string;
   askedIds: string[];
 }
@@ -34,6 +35,7 @@ export interface RetroCard {
   groupId: string | null;
   authorId: string;
   authorName: string;
+  authorAvatarSeed?: string;
   content: string;
   createdAt: number;
 }
@@ -72,6 +74,7 @@ export interface Participant {
   id: string;
   name: string;
   color: string;
+  avatarSeed?: string;
 }
 
 export interface RoomSnapshot {

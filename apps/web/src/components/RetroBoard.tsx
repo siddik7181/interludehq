@@ -76,6 +76,7 @@ import type {
   RoomSnapshot,
 } from '../model/types';
 import { Button, Input, Tip } from './ui/primitives';
+import { UserAvatar } from './ui/UserAvatar';
 import { cn } from '../lib/cn';
 
 interface RetroBoardProps {
@@ -84,6 +85,7 @@ interface RetroBoardProps {
   participants: Participant[];
   currentUserId: string;
   currentUserName: string;
+  currentUserAvatarSeed?: string;
 }
 
 const COL_STYLES: Record<
@@ -118,9 +120,11 @@ const COL_STYLES: Record<
 
 function DraggableCardItem({
   card,
+  avatarSeed,
   onUngroup,
 }: {
   card: RetroCard;
+  avatarSeed?: string;
   onUngroup?: () => void;
 }) {
   const { attributes, listeners, setNodeRef: setDragRef, transform, isDragging } = useDraggable({
@@ -160,7 +164,10 @@ function DraggableCardItem({
         <p className="whitespace-pre-wrap break-words leading-relaxed text-[var(--fg-primary)]">
           {card.content}
         </p>
-        <div className="mt-1.5 text-[11px] text-[var(--fg-muted)]">{card.authorName}</div>
+        <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[var(--fg-muted)]">
+          <UserAvatar name={card.authorName} seed={avatarSeed ?? card.authorAvatarSeed} size={16} />
+          <span>{card.authorName}</span>
+        </div>
       </div>
       {onUngroup && (
         <Tip label="Remove from group">
@@ -180,10 +187,12 @@ function DraggableCardItem({
 function DroppableGroupBox({
   group,
   cards,
+  avatarSeedByUserId,
   doc,
 }: {
   group: CardGroup;
   cards: RetroCard[];
+  avatarSeedByUserId: Map<string, string>;
   doc: Y.Doc;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `group:${group.id}` });
@@ -216,7 +225,12 @@ function DroppableGroupBox({
       </div>
       <div className="space-y-2">
         {cards.map((c) => (
-          <DraggableCardItem key={c.id} card={c} onUngroup={() => ungroupCard(doc, c.id)} />
+          <DraggableCardItem
+            key={c.id}
+            card={c}
+            avatarSeed={avatarSeedByUserId.get(c.authorId)}
+            onUngroup={() => ungroupCard(doc, c.id)}
+          />
         ))}
       </div>
     </div>
@@ -229,6 +243,7 @@ export function RetroBoard({
   participants,
   currentUserId,
   currentUserName,
+  currentUserAvatarSeed,
 }: RetroBoardProps) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
@@ -259,6 +274,14 @@ export function RetroBoard({
     }
   };
 
+  const avatarSeedByUserId = new Map<string, string>();
+  for (const p of participants) {
+    if (p.avatarSeed) avatarSeedByUserId.set(p.id, p.avatarSeed);
+  }
+  if (currentUserAvatarSeed) {
+    avatarSeedByUserId.set(currentUserId, currentUserAvatarSeed);
+  }
+
   const handleAddCard = (columnId: string) => {
     const text = (drafts[columnId] || '').trim();
     if (!text) return;
@@ -266,6 +289,7 @@ export function RetroBoard({
       columnId,
       authorId: currentUserId,
       authorName: currentUserName,
+      authorAvatarSeed: currentUserAvatarSeed || currentUserName,
       content: text,
     });
     setDrafts((prev) => ({ ...prev, [columnId]: '' }));
@@ -285,24 +309,26 @@ export function RetroBoard({
   if (snapshot.step === 'icebreaker') {
     const uniquePeople = Array.from(
       new Map(
-        participants.map((p) => [p.id, { id: p.id, name: p.name, color: p.color }]),
+        participants.map((p) => [
+          p.id,
+          { id: p.id, name: p.name, color: p.color, avatarSeed: p.avatarSeed },
+        ]),
       ).values(),
     );
     if (!uniquePeople.some((p) => p.id === currentUserId)) {
-      uniquePeople.unshift({ id: currentUserId, name: currentUserName, color: '#0ea5e9' });
+      uniquePeople.unshift({
+        id: currentUserId,
+        name: currentUserName,
+        color: '#0ea5e9',
+        avatarSeed: currentUserAvatarSeed || currentUserName,
+      });
     }
 
-    const { speakerId, speakerName, speakerColor, question, askedIds } = snapshot.icebreaker;
+    const { speakerId, speakerName, speakerAvatarSeed, question, askedIds } = snapshot.icebreaker;
     const askedSet = new Set(askedIds);
     const remainingCount = uniquePeople.filter((p) => !askedSet.has(p.id)).length;
-
-    const getInitials = (name: string) =>
-      name
-        .split(/\s+/)
-        .map((w) => w[0])
-        .join('')
-        .slice(0, 2)
-        .toUpperCase();
+    const liveSpeakerSeed =
+      (speakerId ? avatarSeedByUserId.get(speakerId) : undefined) ?? speakerAvatarSeed;
 
     return (
       <motion.main
@@ -343,13 +369,13 @@ export function RetroBoard({
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.2 }}
             >
-              <div className="flex items-center gap-3">
-                <div
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white shadow-pill"
-                  style={{ backgroundColor: speakerColor || '#0ea5e9' }}
-                >
-                  {getInitials(speakerName)}
-                </div>
+              <div className="flex items-center gap-3.5">
+                <UserAvatar
+                  name={speakerName}
+                  seed={liveSpeakerSeed}
+                  size={48}
+                  className="shadow-pill ring-2 ring-[var(--bg-elevated)]"
+                />
                 <div>
                   <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--fg-muted)]">
                     In the spotlight
@@ -455,12 +481,7 @@ export function RetroBoard({
                         : 'bg-[var(--bg-elevated)] text-[var(--fg-primary)] shadow-card hover:bg-[var(--bg-hover)]',
                   )}
                 >
-                  <span
-                    className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold text-white"
-                    style={{ backgroundColor: person.color }}
-                  >
-                    {getInitials(person.name)}
-                  </span>
+                  <UserAvatar name={person.name} seed={person.avatarSeed} size={24} />
                   <span>{person.name}</span>
                   {hasGone && <Check className="h-3 w-3 text-[#2E8B57]" />}
                 </button>
@@ -1030,7 +1051,15 @@ export function RetroBoard({
                   if (members.length === 0) return null;
 
                   if (snapshot.step === 'group') {
-                    return <DroppableGroupBox key={grp.id} group={grp} cards={members} doc={doc} />;
+                    return (
+                      <DroppableGroupBox
+                        key={grp.id}
+                        group={grp}
+                        cards={members}
+                        avatarSeedByUserId={avatarSeedByUserId}
+                        doc={doc}
+                      />
+                    );
                   }
 
                   const totalVotes = getTargetVotes(snapshot.votes, grp.id);
@@ -1104,7 +1133,13 @@ export function RetroBoard({
 
                 {ungrouped.map((card) => {
                   if (snapshot.step === 'group') {
-                    return <DraggableCardItem key={card.id} card={card} />;
+                    return (
+                      <DraggableCardItem
+                        key={card.id}
+                        card={card}
+                        avatarSeed={avatarSeedByUserId.get(card.authorId)}
+                      />
+                    );
                   }
 
                   const isMine = card.authorId === currentUserId;
@@ -1163,8 +1198,13 @@ export function RetroBoard({
                             {card.content}
                           </p>
                           <div className="mt-2.5 flex items-center justify-between gap-2">
-                            <span className="text-[11px] text-[var(--fg-muted)]">
-                              {card.authorName}
+                            <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--fg-muted)]">
+                              <UserAvatar
+                                name={card.authorName}
+                                seed={avatarSeedByUserId.get(card.authorId) ?? card.authorAvatarSeed}
+                                size={16}
+                              />
+                              <span>{card.authorName}</span>
                             </span>
 
                             {snapshot.step === 'comments' && (isMine || isFacilitator) && (
