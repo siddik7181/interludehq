@@ -21,14 +21,24 @@ import { useTheme } from './lib/theme';
 
 function NamePromptModal({
   open,
+  isJoiningRoom,
+  canDismiss,
   initialName,
+  onClose,
   onSubmit,
 }: {
   open: boolean;
+  isJoiningRoom: boolean;
+  canDismiss: boolean;
   initialName: string;
+  onClose?: () => void;
   onSubmit: (name: string) => void;
 }) {
   const [name, setName] = useState(initialName);
+
+  useEffect(() => {
+    if (open) setName(initialName);
+  }, [open, initialName]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,7 +49,14 @@ function NamePromptModal({
   return (
     <ModalDialog
       open={open}
-      title="Join live session"
+      onOpenChange={canDismiss ? (next) => !next && onClose?.() : undefined}
+      title={
+        canDismiss
+          ? 'Change your name'
+          : isJoiningRoom
+            ? 'Join live session'
+            : 'Welcome to OpenRetro'
+      }
       description="Enter your display name so your team recognizes you. No account or sign-in required."
     >
       <form onSubmit={handleSubmit} className="space-y-3">
@@ -53,7 +70,7 @@ function NamePromptModal({
           placeholder="Your name"
         />
         <Button type="submit" variant="primary" size="md" className="w-full">
-          Continue to Room
+          {canDismiss ? 'Save name' : isJoiningRoom ? 'Continue to Room' : 'Continue'}
         </Button>
       </form>
     </ModalDialog>
@@ -65,14 +82,12 @@ function RoomView({
   user,
   pendingInit,
   onClearPendingInit,
-  onSetName,
   onLeave,
 }: {
   route: ParsedRoomHash;
   user: LocalUser;
   pendingInit: CreateRoomPayload | null;
   onClearPendingInit: () => void;
-  onSetName: (name: string) => void;
   onLeave: () => void;
 }) {
   const pendingRef = useRef(pendingInit);
@@ -115,8 +130,6 @@ function RoomView({
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--fg-primary)] transition-colors duration-200">
-      <NamePromptModal open={!user.name} initialName="" onSubmit={onSetName} />
-
       <TopBar
         doc={doc}
         snapshot={snapshot}
@@ -155,6 +168,7 @@ function RoomView({
 export function App() {
   const { isDark } = useTheme();
   const [user, setUser] = useState<LocalUser>(() => loadLocalUser());
+  const [editingName, setEditingName] = useState(false);
   const [route, setRoute] = useState<ParsedRoomHash | null>(() =>
     parseRoomHash(window.location.hash),
   );
@@ -178,6 +192,7 @@ export function App() {
   const handleSetName = (name: string) => {
     saveLocalUserName(name);
     setUser((prev) => ({ ...prev, name }));
+    setEditingName(false);
   };
 
   const handleLeave = () => {
@@ -185,6 +200,8 @@ export function App() {
     window.location.hash = '';
     setRoute(null);
   };
+
+  const showNameModal = !user.name || editingName;
 
   return (
     <BaseTooltip.Provider delay={250}>
@@ -201,8 +218,21 @@ export function App() {
           },
         }}
       />
+      <NamePromptModal
+        open={showNameModal}
+        isJoiningRoom={Boolean(route)}
+        canDismiss={Boolean(user.name)}
+        initialName={user.name}
+        onClose={() => setEditingName(false)}
+        onSubmit={handleSetName}
+      />
       {!route ? (
-        <Landing onCreateRoom={handleCreateRoom} />
+        <Landing
+          userName={user.name}
+          userColor={user.color}
+          onEditName={() => setEditingName(true)}
+          onCreateRoom={handleCreateRoom}
+        />
       ) : (
         <RoomView
           key={route.roomId}
@@ -210,7 +240,6 @@ export function App() {
           user={user}
           pendingInit={pendingInit}
           onClearPendingInit={() => setPendingInit(null)}
-          onSetName={handleSetName}
           onLeave={handleLeave}
         />
       )}

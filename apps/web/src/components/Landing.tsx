@@ -15,6 +15,9 @@ export interface CreateRoomPayload {
 }
 
 interface LandingProps {
+  userName: string;
+  userColor: string;
+  onEditName: () => void;
   onCreateRoom: (payload: CreateRoomPayload) => void;
 }
 
@@ -36,7 +39,7 @@ const COLOR_OPTIONS: SelectOption<ColumnColor>[] = [
   { value: 'slate', label: 'Stone', dotClass: SWATCH_DOT.slate },
 ];
 
-export function Landing({ onCreateRoom }: LandingProps) {
+export function Landing({ userName, userColor, onEditName, onCreateRoom }: LandingProps) {
   const [mode, setMode] = useState<SessionMode>('retro');
   const [title, setTitle] = useState('Sprint Retrospective');
   const [selectedRetroId, setSelectedRetroId] = useState(RETRO_TEMPLATES[0].id);
@@ -84,7 +87,23 @@ export function Landing({ onCreateRoom }: LandingProps) {
           <Lock className="h-3.5 w-3.5 text-[var(--fg-primary)]" />
           <span>E2E Encrypted · Open Source</span>
         </div>
-        <ThemeToggle />
+        <div className="flex items-center gap-2">
+          {userName && (
+            <button
+              type="button"
+              onClick={onEditName}
+              title="Change your name"
+              className="inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--fg-primary)] shadow-card transition hover:bg-[var(--bg-hover)]"
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: userColor }}
+              />
+              <span className="max-w-[10rem] truncate">{userName}</span>
+            </button>
+          )}
+          <ThemeToggle />
+        </div>
       </nav>
 
       <div className="mx-auto max-w-3xl px-6 pb-20 pt-6 sm:pt-10">
