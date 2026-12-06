@@ -80,7 +80,7 @@ export class EncryptedYjsProvider {
   }
 
   private get storageKey(): string {
-    return `openretro:doc:${this.roomId}`;
+    return `interlude:doc:${this.roomId}`;
   }
 
   private restoreFromSessionStorage(): void {
@@ -218,7 +218,7 @@ export class EncryptedYjsProvider {
 
     // Instant same-browser multi-tab sync without waiting for ICE.
     if (typeof BroadcastChannel !== 'undefined') {
-      const bc = new BroadcastChannel(`openretro:p2p:${this.roomId}`);
+      const bc = new BroadcastChannel(`interlude:p2p:${this.roomId}`);
       bc.onmessage = (event: MessageEvent) => {
         if (event.data instanceof Uint8Array) {
           void this.handleIncomingFrame(event.data);
@@ -233,7 +233,7 @@ export class EncryptedYjsProvider {
     // Serverless WebRTC mesh using public Nostr WSS relays for SDP/ICE signaling.
     const room = joinRoom(
       {
-        appId: 'openretro-v1',
+        appId: 'interlude-v1',
         password: this.keyString,
         relayConfig: { warnOnRelayFailure: false },
       },

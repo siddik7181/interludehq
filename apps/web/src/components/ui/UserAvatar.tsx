@@ -18,11 +18,11 @@ const avatarCache = new Map<string, string>();
 const MAX_CACHE_ENTRIES = 200;
 
 export function getEffectiveAvatarSeed(name: string, seed?: string | null): string {
-  return seed?.trim() || name.trim() || 'OpenRetro';
+  return seed?.trim() || name.trim() || 'Interlude';
 }
 
 export function buildAvatarDataUri(seed: string): string {
-  const normalized = seed.trim() || 'OpenRetro';
+  const normalized = seed.trim() || 'Interlude';
   const cached = avatarCache.get(normalized);
   if (cached) return cached;
 
@@ -69,7 +69,7 @@ export function pickUniqueAvatarSeed(
   takenSignatures: ReadonlySet<string>,
   salt = '',
 ): string {
-  const base = preferredSeed.trim() || 'OpenRetro';
+  const base = preferredSeed.trim() || 'Interlude';
   if (!takenSignatures.has(buildAvatarDataUri(base))) {
     return base;
   }

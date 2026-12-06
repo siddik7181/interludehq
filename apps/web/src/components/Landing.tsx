@@ -113,7 +113,7 @@ export function Landing({ userName, userAvatarSeed, onEditName, onCreateRoom }: 
           className="mb-10 text-center"
         >
           <h1 className="text-4xl font-semibold tracking-[-0.035em] text-[var(--fg-primary)] sm:text-5xl">
-            OpenRetro
+            Interlude
           </h1>
           <p className="mx-auto mt-3 max-w-md text-[15px] leading-relaxed text-[var(--fg-secondary)]">
             Calm, live retrospectives and team health radars. Zero accounts, zero AI, zero paywalls.

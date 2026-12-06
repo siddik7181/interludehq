@@ -1,4 +1,4 @@
-# OpenRetro
+# Interlude
 
 **Open-source, 100% human, live synchronous retrospectives & Team Radars.**  
 No accounts. No AI. No paywalls. No database. Runs at **$0/month** on Cloudflare's Free Tier and works through strict corporate VPNs and firewalls.
@@ -63,7 +63,7 @@ npm test         # Run unit tests (crypto, Yjs store, exporters)
    npx wrangler login
    npx wrangler deploy
    ```
-   Copy your deployed worker URL (e.g. `https://openretro-relay.<your-subdomain>.workers.dev`).
+   Copy your deployed worker URL (e.g. `https://interlude-relay.<your-subdomain>.workers.dev`).
    Optionally restrict WebSocket connections to your frontend origin(s) (comma-separated):
    ```bash
    printf '%s' 'https://your-site.example.com' | npx wrangler secret put ALLOWED_ORIGINS
@@ -71,8 +71,8 @@ npm test         # Run unit tests (crypto, Yjs store, exporters)
 
 2. **Build & deploy the frontend** (Cloudflare Pages, GitHub Pages, Netlify, or any static host):
    ```bash
-   VITE_RELAY_URL=wss://openretro-relay.<your-subdomain>.workers.dev npm run build -w apps/web
-   npx wrangler pages deploy apps/web/dist --project-name openretro
+   VITE_RELAY_URL=wss://interlude-relay.<your-subdomain>.workers.dev npm run build -w apps/web
+   npx wrangler pages deploy apps/web/dist --project-name interlude
    ```
 
 ## License

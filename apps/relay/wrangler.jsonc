@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "openretro-relay",
+  "name": "interlude-relay",
   "main": "src/index.ts",
   "compatibility_date": "2025-02-24",
   "durable_objects": {

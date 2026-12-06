@@ -93,14 +93,14 @@ function NamePromptModal({
           ? 'Your profile'
           : isJoiningRoom
             ? 'Join live session'
-            : 'Welcome to OpenRetro'
+            : 'Welcome to Interlude'
       }
       description="Pick your display name and avatar so your team recognizes you. No account or sign-in required."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex flex-col items-center gap-2.5 pt-1">
           <UserAvatar
-            name={name || 'OpenRetro'}
+            name={name || 'Interlude'}
             seed={resolvedSeed}
             size={76}
             className="ring-2 ring-[var(--border-hairline)] shadow-card"

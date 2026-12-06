@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
-const STORAGE_KEY = 'openretro-theme';
+const STORAGE_KEY = 'interlude-theme';
 
 export function getStoredTheme(): ThemeMode {
   try {

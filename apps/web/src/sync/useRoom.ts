@@ -31,32 +31,32 @@ export interface LocalUser {
 }
 
 export function loadLocalUser(): LocalUser {
-  let id = sessionStorage.getItem('openretro:uid');
+  let id = sessionStorage.getItem('interlude:uid');
   if (!id) {
     id = `u_${Math.random().toString(36).slice(2, 10)}`;
-    sessionStorage.setItem('openretro:uid', id);
+    sessionStorage.setItem('interlude:uid', id);
   }
-  let color = sessionStorage.getItem('openretro:ucolor');
+  let color = sessionStorage.getItem('interlude:ucolor');
   if (!color) {
     color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
-    sessionStorage.setItem('openretro:ucolor', color);
+    sessionStorage.setItem('interlude:ucolor', color);
   }
-  const name = sessionStorage.getItem('openretro:uname') || '';
-  let avatarSeed = sessionStorage.getItem('openretro:uavatar') || '';
+  const name = sessionStorage.getItem('interlude:uname') || '';
+  let avatarSeed = sessionStorage.getItem('interlude:uavatar') || '';
   if (!avatarSeed) {
     avatarSeed = generateRandomAvatarSeed();
-    sessionStorage.setItem('openretro:uavatar', avatarSeed);
+    sessionStorage.setItem('interlude:uavatar', avatarSeed);
   }
   return { id, name, color, avatarSeed };
 }
 
 export function saveLocalUserProfile(name: string, avatarSeed: string): void {
-  sessionStorage.setItem('openretro:uname', name.trim());
+  sessionStorage.setItem('interlude:uname', name.trim());
   const cleanSeed = avatarSeed.trim();
   if (cleanSeed) {
-    sessionStorage.setItem('openretro:uavatar', cleanSeed);
+    sessionStorage.setItem('interlude:uavatar', cleanSeed);
   } else {
-    sessionStorage.removeItem('openretro:uavatar');
+    sessionStorage.removeItem('interlude:uavatar');
   }
 }
 
