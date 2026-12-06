@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { EncryptedYjsProvider, type ConnectionStatus } from './provider';
-import { readSnapshot } from '../model/store';
+import { readSnapshot, syncUserAvatarInDoc } from '../model/store';
 import type { Participant, RoomSnapshot } from '../model/types';
+import {
+  collectTakenAvatarSignatures,
+  dedupeParticipantAvatars,
+  generateRandomAvatarSeed,
+  getEffectiveAvatarSeed,
+  resolveLocalAvatarCollision,
+  type HistoricalAvatar,
+} from '../components/ui/UserAvatar';
 
 const AVATAR_COLORS = [
   '#0ea5e9',
@@ -34,7 +42,11 @@ export function loadLocalUser(): LocalUser {
     sessionStorage.setItem('openretro:ucolor', color);
   }
   const name = sessionStorage.getItem('openretro:uname') || '';
-  const avatarSeed = sessionStorage.getItem('openretro:uavatar') || '';
+  let avatarSeed = sessionStorage.getItem('openretro:uavatar') || '';
+  if (!avatarSeed) {
+    avatarSeed = generateRandomAvatarSeed();
+    sessionStorage.setItem('openretro:uavatar', avatarSeed);
+  }
   return { id, name, color, avatarSeed };
 }
 
@@ -69,6 +81,7 @@ export function useRoom(
   keyString: string,
   user: LocalUser,
   onDocReady?: (doc: Y.Doc) => void,
+  onAvatarResolved?: (nextSeed: string) => void,
 ) {
   const doc = useMemo(() => new Y.Doc(), [roomId]);
   const [snapshot, setSnapshot] = useState<RoomSnapshot>(() => readSnapshot(doc));
@@ -77,6 +90,13 @@ export function useRoom(
   const providerRef = useRef<EncryptedYjsProvider | null>(null);
   const onDocReadyRef = useRef(onDocReady);
   onDocReadyRef.current = onDocReady;
+  const onAvatarResolvedRef = useRef(onAvatarResolved);
+  onAvatarResolvedRef.current = onAvatarResolved;
+  const avatarClaimRef = useRef<{ roomId: string; seed: string; claimedAt: number }>({
+    roomId,
+    seed: getEffectiveAvatarSeed(user.name, user.avatarSeed),
+    claimedAt: Date.now(),
+  });
 
   useEffect(() => {
     const provider = new EncryptedYjsProvider({
@@ -98,7 +118,13 @@ export function useRoom(
       const list: Participant[] = [];
       provider.awareness.getStates().forEach((state, clientId) => {
         const u = state?.user as
-          | { id?: string; name?: string; color?: string; avatarSeed?: string }
+          | {
+              id?: string;
+              name?: string;
+              color?: string;
+              avatarSeed?: string;
+              avatarClaimedAt?: number;
+            }
           | undefined;
         if (u?.id && u?.name) {
           list.push({
@@ -107,6 +133,8 @@ export function useRoom(
             name: u.name,
             color: u.color || '#64748b',
             avatarSeed: u.avatarSeed,
+            avatarClaimedAt:
+              typeof u.avatarClaimedAt === 'number' ? u.avatarClaimedAt : undefined,
           });
         }
       });
@@ -128,17 +156,100 @@ export function useRoom(
   useEffect(() => {
     const provider = providerRef.current;
     if (!provider || !user.name) return;
+    const effectiveSeed = getEffectiveAvatarSeed(user.name, user.avatarSeed);
+    if (
+      avatarClaimRef.current.roomId !== roomId ||
+      avatarClaimRef.current.seed !== effectiveSeed
+    ) {
+      avatarClaimRef.current = {
+        roomId,
+        seed: effectiveSeed,
+        claimedAt: Date.now(),
+      };
+    }
     provider.awareness.setLocalStateField('user', {
       id: user.id,
       name: user.name,
       color: user.color,
-      avatarSeed: user.avatarSeed || user.name,
+      avatarSeed: effectiveSeed,
+      avatarClaimedAt: avatarClaimRef.current.claimedAt,
     });
   }, [user.id, user.name, user.color, user.avatarSeed, roomId]);
+
+  const historicalAvatars = useMemo<HistoricalAvatar[]>(() => {
+    const list: HistoricalAvatar[] = snapshot.cards.map((card) => ({
+      userId: card.authorId,
+      name: card.authorName,
+      avatarSeed: card.authorAvatarSeed,
+    }));
+    if (snapshot.icebreaker.speakerId && snapshot.icebreaker.speakerName) {
+      list.push({
+        userId: snapshot.icebreaker.speakerId,
+        name: snapshot.icebreaker.speakerName,
+        avatarSeed: snapshot.icebreaker.speakerAvatarSeed,
+      });
+    }
+    return list;
+  }, [
+    snapshot.cards,
+    snapshot.icebreaker.speakerId,
+    snapshot.icebreaker.speakerName,
+    snapshot.icebreaker.speakerAvatarSeed,
+  ]);
+
+  const uniqueParticipants = useMemo(
+    () => dedupeParticipantAvatars(participants, historicalAvatars),
+    [participants, historicalAvatars],
+  );
+
+  const takenAvatarSignatures = useMemo(
+    () =>
+      collectTakenAvatarSignatures({
+        participants: uniqueParticipants,
+        localClientId: doc.clientID,
+        localUserId: user.id,
+        historicalAvatars,
+      }),
+    [uniqueParticipants, doc.clientID, user.id, historicalAvatars],
+  );
+
+  useEffect(() => {
+    if (!user.name) return;
+    const effectiveSeed = getEffectiveAvatarSeed(user.name, user.avatarSeed);
+    const claimedAt =
+      avatarClaimRef.current.roomId === roomId && avatarClaimRef.current.seed === effectiveSeed
+        ? avatarClaimRef.current.claimedAt
+        : Date.now();
+    const resolved = resolveLocalAvatarCollision({
+      participants,
+      localClientId: doc.clientID,
+      localUserId: user.id,
+      localName: user.name,
+      localAvatarSeed: effectiveSeed,
+      localClaimedAt: claimedAt,
+      historicalAvatars,
+    });
+    if (resolved && resolved !== effectiveSeed) {
+      onAvatarResolvedRef.current?.(resolved);
+    }
+  }, [participants, historicalAvatars, doc.clientID, roomId, user.id, user.name, user.avatarSeed]);
+
+  useEffect(() => {
+    if (!snapshot.initialized || !user.name) return;
+    const effectiveSeed = getEffectiveAvatarSeed(user.name, user.avatarSeed);
+    syncUserAvatarInDoc(doc, user.id, effectiveSeed);
+  }, [doc, snapshot.initialized, user.id, user.name, user.avatarSeed]);
 
   const leaveRoom = () => {
     providerRef.current?.clearLocalSnapshot();
   };
 
-  return { doc, snapshot, participants, status, leaveRoom };
+  return {
+    doc,
+    snapshot,
+    participants: uniqueParticipants,
+    status,
+    takenAvatarSignatures,
+    leaveRoom,
+  };
 }

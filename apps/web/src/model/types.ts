@@ -75,6 +75,7 @@ export interface Participant {
   name: string;
   color: string;
   avatarSeed?: string;
+  avatarClaimedAt?: number;
 }
 
 export interface RoomSnapshot {

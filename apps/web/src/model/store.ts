@@ -346,6 +346,39 @@ export function updateCard(doc: Y.Doc, cardId: string, content: string): void {
   cards.set(cardId, { ...existing, content: text });
 }
 
+export function syncUserAvatarInDoc(doc: Y.Doc, userId: string, avatarSeed: string): void {
+  const cleanSeed = avatarSeed.trim();
+  if (!userId || !cleanSeed) return;
+
+  const cards = doc.getMap<RetroCard>('cards');
+  const cardsToUpdate: Array<[string, RetroCard]> = [];
+  cards.forEach((card, id) => {
+    if (card.authorId === userId && card.authorAvatarSeed !== cleanSeed) {
+      cardsToUpdate.push([id, card]);
+    }
+  });
+
+  const meta = doc.getMap<unknown>('meta');
+  const icebreaker = meta.get('icebreaker') as IcebreakerState | undefined;
+  const shouldUpdateSpeaker = Boolean(
+    icebreaker?.speakerId === userId && icebreaker.speakerAvatarSeed !== cleanSeed,
+  );
+
+  if (cardsToUpdate.length === 0 && !shouldUpdateSpeaker) return;
+
+  doc.transact(() => {
+    for (const [id, card] of cardsToUpdate) {
+      cards.set(id, { ...card, authorAvatarSeed: cleanSeed });
+    }
+    if (shouldUpdateSpeaker && icebreaker) {
+      meta.set('icebreaker', {
+        ...icebreaker,
+        speakerAvatarSeed: cleanSeed,
+      } satisfies IcebreakerState);
+    }
+  });
+}
+
 export function deleteCard(doc: Y.Doc, cardId: string): void {
   doc.transact(() => {
     const cards = doc.getMap<RetroCard>('cards');

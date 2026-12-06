@@ -11,6 +11,7 @@ import {
   initRetroDoc,
   isOwnVoteTarget,
   mergeCardsIntoGroup,
+  pickIcebreakerSpeaker,
   pickRandomIcebreakerSpeaker,
   readSnapshot,
   removeVote,
@@ -20,12 +21,20 @@ import {
   setIcebreakerQuestion,
   setRadarScore,
   setRotiScore,
+  syncUserAvatarInDoc,
   ungroupCard,
 } from './store';
 import { getAllIcebreakerQuestions, ICEBREAKER_QUESTION_COUNT } from './icebreakers';
 import { exportRadarCsv, exportRetroCsv, exportRetroMarkdown } from './export';
 import { RADAR_TEMPLATES, RETRO_TEMPLATES } from './templates';
-import { buildAvatarDataUri } from '../components/ui/UserAvatar';
+import {
+  buildAvatarDataUri,
+  dedupeParticipantAvatars,
+  generateRandomAvatarSeed,
+  getAvatarSignature,
+  pickUniqueAvatarSeed,
+  resolveLocalAvatarCollision,
+} from '../components/ui/UserAvatar';
 
 describe('Retro Yjs model & exports', () => {
   it('enforces per-voter vote budget and groups/ungroups cards cleanly', () => {
@@ -212,5 +221,124 @@ describe('Retro Yjs model & exports', () => {
     expect(a1).toBe(a2);
     expect(a1).not.toBe(b1);
     expect(fallback.startsWith('data:image/svg+xml;utf8,')).toBe(true);
+  });
+
+  it('guarantees every participant in a room gets a unique avatar without oscillation', () => {
+    const taken = new Set([buildAvatarDataUri('Alex')]);
+    const uniqueSeed = pickUniqueAvatarSeed('Alex', taken, 'u2');
+    expect(buildAvatarDataUri(uniqueSeed)).not.toBe(buildAvatarDataUri('Alex'));
+
+    const randomSeed = generateRandomAvatarSeed(taken);
+    expect(taken.has(buildAvatarDataUri(randomSeed))).toBe(false);
+
+    // Three peers joining with the exact same name/seed (including two with identical user.id via duplicated tab)
+    const collidingPeers = [
+      { clientId: 10, id: 'u1', name: 'Alex', avatarSeed: 'Alex', avatarClaimedAt: 1000 },
+      { clientId: 20, id: 'u2', name: 'Alex', avatarSeed: 'Alex', avatarClaimedAt: 1000 },
+      { clientId: 30, id: 'u1', name: 'Alex', avatarSeed: 'Alex', avatarClaimedAt: 2000 },
+    ];
+
+    // Earlier claim / smaller clientId keeps its avatar; others yield deterministically
+    expect(
+      resolveLocalAvatarCollision({
+        participants: collidingPeers,
+        localClientId: 10,
+        localUserId: 'u1',
+        localName: 'Alex',
+        localAvatarSeed: 'Alex',
+        localClaimedAt: 1000,
+      }),
+    ).toBeNull();
+
+    const u2Resolved = resolveLocalAvatarCollision({
+      participants: collidingPeers,
+      localClientId: 20,
+      localUserId: 'u2',
+      localName: 'Alex',
+      localAvatarSeed: 'Alex',
+      localClaimedAt: 1000,
+    });
+    const dupTabResolved = resolveLocalAvatarCollision({
+      participants: collidingPeers,
+      localClientId: 30,
+      localUserId: 'u1',
+      localName: 'Alex',
+      localAvatarSeed: 'Alex',
+      localClaimedAt: 2000,
+    });
+    expect(u2Resolved).toBeTruthy();
+    expect(dupTabResolved).toBeTruthy();
+
+    // Display-level deduplication also produces 3 completely distinct SVG avatars
+    const deduped = dedupeParticipantAvatars(collidingPeers);
+    const signatures = new Set(deduped.map((p) => getAvatarSignature(p.name, p.avatarSeed)));
+    expect(signatures.size).toBe(3);
+    expect(deduped[0].avatarSeed).toBe('Alex');
+
+    // Disconnected author's historical card avatar is protected, while own cards do not self-collide
+    const historical = [{ userId: 'u_left', name: 'Sam', avatarSeed: 'SamSeed' }];
+    const newcomerResolved = resolveLocalAvatarCollision({
+      participants: [
+        { clientId: 40, id: 'u_new', name: 'Sam', avatarSeed: 'SamSeed', avatarClaimedAt: 3000 },
+      ],
+      localClientId: 40,
+      localUserId: 'u_new',
+      localName: 'Sam',
+      localAvatarSeed: 'SamSeed',
+      localClaimedAt: 3000,
+      historicalAvatars: historical,
+    });
+    expect(newcomerResolved).toBeTruthy();
+    expect(buildAvatarDataUri(newcomerResolved!)).not.toBe(buildAvatarDataUri('SamSeed'));
+
+    const returningSelf = resolveLocalAvatarCollision({
+      participants: [
+        { clientId: 41, id: 'u_left', name: 'Sam', avatarSeed: 'SamSeed', avatarClaimedAt: 3000 },
+      ],
+      localClientId: 41,
+      localUserId: 'u_left',
+      localName: 'Sam',
+      localAvatarSeed: 'SamSeed',
+      localClaimedAt: 3000,
+      historicalAvatars: historical,
+    });
+    expect(returningSelf).toBeNull();
+  });
+
+  it('syncs updated user avatar seed to their own cards and active icebreaker spotlight', () => {
+    const doc = new Y.Doc();
+    initRetroDoc(doc, {
+      title: 'Avatar Sync',
+      columns: RETRO_TEMPLATES[0].columns,
+      facilitatorId: 'u1',
+    });
+    const colId = readSnapshot(doc).columns[0].id;
+    addCard(doc, {
+      columnId: colId,
+      authorId: 'u1',
+      authorName: 'Alice',
+      authorAvatarSeed: 'seed_old',
+      content: 'Alice card',
+    });
+    addCard(doc, {
+      columnId: colId,
+      authorId: 'u2',
+      authorName: 'Bob',
+      authorAvatarSeed: 'seed_bob',
+      content: 'Bob card',
+    });
+    pickIcebreakerSpeaker(doc, {
+      id: 'u1',
+      name: 'Alice',
+      color: '#0ea5e9',
+      avatarSeed: 'seed_old',
+    });
+
+    syncUserAvatarInDoc(doc, 'u1', 'seed_new');
+
+    const snap = readSnapshot(doc);
+    expect(snap.cards.find((c) => c.authorId === 'u1')?.authorAvatarSeed).toBe('seed_new');
+    expect(snap.cards.find((c) => c.authorId === 'u2')?.authorAvatarSeed).toBe('seed_bob');
+    expect(snap.icebreaker.speakerAvatarSeed).toBe('seed_new');
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { Toaster } from 'sonner';
 import { Shuffle } from 'lucide-react';
@@ -18,40 +18,70 @@ import { TopBar } from './components/TopBar';
 import { RetroBoard } from './components/RetroBoard';
 import { RadarBoard } from './components/RadarBoard';
 import { BaseTooltip, Button, Input, ModalDialog } from './components/ui/primitives';
-import { UserAvatar } from './components/ui/UserAvatar';
+import {
+  UserAvatar,
+  generateRandomAvatarSeed,
+  getAvatarSignature,
+  getEffectiveAvatarSeed,
+  pickUniqueAvatarSeed,
+} from './components/ui/UserAvatar';
 import { useTheme } from './lib/theme';
+
+const EMPTY_TAKEN_AVATARS: ReadonlySet<string> = new Set();
 
 function NamePromptModal({
   open,
   isJoiningRoom,
   canDismiss,
+  userId,
   initialName,
   initialAvatarSeed,
+  takenAvatarSignatures,
   onClose,
   onSubmit,
 }: {
   open: boolean;
   isJoiningRoom: boolean;
   canDismiss: boolean;
+  userId: string;
   initialName: string;
   initialAvatarSeed: string;
+  takenAvatarSignatures: ReadonlySet<string>;
   onClose?: () => void;
   onSubmit: (name: string, avatarSeed: string) => void;
 }) {
   const [name, setName] = useState(initialName);
   const [avatarSeed, setAvatarSeed] = useState(initialAvatarSeed);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setName(initialName);
       setAvatarSeed(initialAvatarSeed);
     }
+    wasOpenRef.current = open;
   }, [open, initialName, initialAvatarSeed]);
+
+  const resolvedSeed = useMemo(
+    () =>
+      pickUniqueAvatarSeed(
+        getEffectiveAvatarSeed(name, avatarSeed),
+        takenAvatarSignatures,
+        userId,
+      ),
+    [name, avatarSeed, takenAvatarSignatures, userId],
+  );
+
+  const handleShuffle = () => {
+    const exclude = new Set(takenAvatarSignatures);
+    exclude.add(getAvatarSignature(name, resolvedSeed));
+    setAvatarSeed(generateRandomAvatarSeed(exclude));
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    onSubmit(name.trim(), avatarSeed);
+    onSubmit(name.trim(), resolvedSeed);
   };
 
   return (
@@ -71,16 +101,11 @@ function NamePromptModal({
         <div className="flex flex-col items-center gap-2.5 pt-1">
           <UserAvatar
             name={name || 'OpenRetro'}
-            seed={avatarSeed || name || 'OpenRetro'}
+            seed={resolvedSeed}
             size={76}
             className="ring-2 ring-[var(--border-hairline)] shadow-card"
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            onClick={() => setAvatarSeed(`av_${Math.random().toString(36).slice(2, 10)}`)}
-          >
+          <Button type="button" variant="ghost" size="xs" onClick={handleShuffle}>
             <Shuffle className="h-3 w-3" />
             Shuffle avatar
           </Button>
@@ -107,6 +132,8 @@ function RoomView({
   user,
   pendingInit,
   onClearPendingInit,
+  onAvatarResolved,
+  onTakenAvatarsChange,
   onEditProfile,
   onLeave,
 }: {
@@ -114,6 +141,8 @@ function RoomView({
   user: LocalUser;
   pendingInit: CreateRoomPayload | null;
   onClearPendingInit: () => void;
+  onAvatarResolved: (nextSeed: string) => void;
+  onTakenAvatarsChange: (taken: ReadonlySet<string>) => void;
   onEditProfile: () => void;
   onLeave: () => void;
 }) {
@@ -143,11 +172,23 @@ function RoomView({
     [user.id, onClearPendingInit],
   );
 
-  const { doc, snapshot, participants, status, leaveRoom } = useRoom(
+  const { doc, snapshot, participants, status, takenAvatarSignatures, leaveRoom } = useRoom(
     route.roomId,
     route.keyString,
     user,
     handleDocReady,
+    onAvatarResolved,
+  );
+
+  useEffect(() => {
+    onTakenAvatarsChange(takenAvatarSignatures);
+  }, [takenAvatarSignatures, onTakenAvatarsChange]);
+
+  useEffect(
+    () => () => {
+      onTakenAvatarsChange(EMPTY_TAKEN_AVATARS);
+    },
+    [onTakenAvatarsChange],
   );
 
   const handleLeave = () => {
@@ -187,7 +228,11 @@ function RoomView({
           participants={participants}
           currentUserId={user.id}
           currentUserName={user.name || 'Guest'}
-          currentUserAvatarSeed={user.avatarSeed || user.name}
+          currentUserAvatarSeed={
+            participants.find((p) => p.clientId === doc.clientID)?.avatarSeed ||
+            user.avatarSeed ||
+            user.name
+          }
         />
       )}
     </div>
@@ -198,6 +243,8 @@ export function App() {
   const { isDark } = useTheme();
   const [user, setUser] = useState<LocalUser>(() => loadLocalUser());
   const [editingName, setEditingName] = useState(false);
+  const [takenAvatarSignatures, setTakenAvatarSignatures] =
+    useState<ReadonlySet<string>>(EMPTY_TAKEN_AVATARS);
   const [route, setRoute] = useState<ParsedRoomHash | null>(() =>
     parseRoomHash(window.location.hash),
   );
@@ -224,8 +271,17 @@ export function App() {
     setEditingName(false);
   };
 
+  const handleAvatarResolved = useCallback((nextSeed: string) => {
+    setUser((prev) => {
+      if (prev.avatarSeed === nextSeed) return prev;
+      saveLocalUserProfile(prev.name, nextSeed);
+      return { ...prev, avatarSeed: nextSeed };
+    });
+  }, []);
+
   const handleLeave = () => {
     setPendingInit(null);
+    setTakenAvatarSignatures(EMPTY_TAKEN_AVATARS);
     window.location.hash = '';
     setRoute(null);
   };
@@ -251,8 +307,10 @@ export function App() {
         open={showNameModal}
         isJoiningRoom={Boolean(route)}
         canDismiss={Boolean(user.name)}
+        userId={user.id}
         initialName={user.name}
         initialAvatarSeed={user.avatarSeed}
+        takenAvatarSignatures={takenAvatarSignatures}
         onClose={() => setEditingName(false)}
         onSubmit={handleSetProfile}
       />
@@ -270,6 +328,8 @@ export function App() {
           user={user}
           pendingInit={pendingInit}
           onClearPendingInit={() => setPendingInit(null)}
+          onAvatarResolved={handleAvatarResolved}
+          onTakenAvatarsChange={setTakenAvatarSignatures}
           onEditProfile={() => setEditingName(true)}
           onLeave={handleLeave}
         />
