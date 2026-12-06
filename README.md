@@ -64,6 +64,10 @@ npm test         # Run unit tests (crypto, Yjs store, exporters)
    npx wrangler deploy
    ```
    Copy your deployed worker URL (e.g. `https://openretro-relay.<your-subdomain>.workers.dev`).
+   Optionally restrict WebSocket connections to your frontend origin(s) (comma-separated):
+   ```bash
+   printf '%s' 'https://your-site.example.com' | npx wrangler secret put ALLOWED_ORIGINS
+   ```
 
 2. **Build & deploy the frontend** (Cloudflare Pages, GitHub Pages, Netlify, or any static host):
    ```bash

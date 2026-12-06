@@ -2,11 +2,28 @@ import { DurableObject } from 'cloudflare:workers';
 
 export interface Env {
   ROOMS: DurableObjectNamespace<RetroRoom>;
+  /** Optional comma-separated Origin allowlist for /ws connections (unset = allow all). */
+  ALLOWED_ORIGINS?: string;
 }
 
 const ROOM_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
 const MAX_FRAME_BYTES = 256 * 1024;
 const MAX_PEERS_PER_ROOM = 100;
+
+function normalizeOrigin(value: string): string {
+  return value.trim().replace(/\/+$/, '').toLowerCase();
+}
+
+export function isOriginAllowed(origin: string | null, allowedOrigins?: string): boolean {
+  if (!allowedOrigins) return true;
+  const allowed = allowedOrigins
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(Boolean);
+  if (allowed.length === 0) return true;
+  if (!origin) return false;
+  return allowed.includes(normalizeOrigin(origin));
+}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -22,6 +39,10 @@ export default {
     const match = url.pathname.match(/^\/ws\/([^/]+)$/);
     if (!match) {
       return new Response('Not found', { status: 404 });
+    }
+
+    if (!isOriginAllowed(request.headers.get('Origin'), env.ALLOWED_ORIGINS)) {
+      return new Response('Forbidden origin', { status: 403 });
     }
 
     const roomId = match[1];
