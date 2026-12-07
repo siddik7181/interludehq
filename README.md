@@ -23,6 +23,7 @@ No accounts. No AI. No paywalls. No database. Runs at **$0/month** on Cloudflare
 
 ## Architecture
 
+- **[Complete Technical & Product Walkthrough (`docs/complete-walkthrough.md`)](docs/complete-walkthrough.md)** — presentation-ready step-by-step guide with ASCII & Mermaid diagrams covering architecture, cryptography, Yjs CRDT, Cloudflare Workers vs. pure zero-server WebRTC P2P, security, and $0 economics.
 - **[End-to-End Interactive Flow & Deep Dive (`docs/how-it-works.md`)](docs/how-it-works.md)** — full Mermaid architecture & sequence diagrams, encryption wire format, WebRTC P2P sync, host/voting rules, and source map.
 - [`docs/architecture.md`](docs/architecture.md) · [`docs/implementation-plan.md`](docs/implementation-plan.md)
 
