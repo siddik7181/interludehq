@@ -9,8 +9,8 @@ No accounts. No AI. No paywalls. No database. Runs at **$0/month** on Cloudflare
 
 - **6-Step Guided Retrospective**:
   1. **Icebreaker** — optional Team Weather Check-in (`☀️ ⛅ 🌧️ ⛈️`) mood bar, plus pick a teammate (randomly or by clicking) for one of 2,500+ personal warm-up questions.
-  2. **Comments** — add cards under customizable columns, quick emoji reactions (`👍 ❤️ 🔥 👏`), optional blur-others privacy toggle while writing, and `"I'm Done"` ready checkmarks.
-  3. **Group** — drag-and-drop cards onto each other to merge into themes (`@dnd-kit`), rename themes, or ungroup.
+  2. **Comments** — add cards under customizable columns, quick emoji reactions (`👍 ❤️ 🔥 👏`), optional blur-others privacy toggle while writing, quick search & filter (by keyword, author, or column — blur-safe), and `"I'm Done"` ready checkmarks.
+  3. **Group** — drag-and-drop cards onto each other to merge into themes (`@dnd-kit`), quick search & filter across cards and group titles, rename themes, or ungroup.
   4. **Vote** — configurable vote limit per participant, live remaining-vote counter, `"I'm Done"` ready indicator, no self-voting on your own comments, auto-ranked by votes.
   5. **Action Plan** — Spotlight mode to discuss top-voted items one by one, emoji reactions, live Action Items linked directly to Spotlight items with owners, optional target due dates, and 1-click Markdown/Linear or Jira checklist copy.
   6. **Close** — live ROTI (Return on Time Invested, 1–5) voting with real-time average and distribution, 1-click checklist copy, and full exports.
@@ -18,6 +18,7 @@ No accounts. No AI. No paywalls. No database. Runs at **$0/month** on Cloudflare
 - **Team Radar (Health Check)** — live 1–5 spider/radar chart across customizable axes (e.g. Squad Health Check or Scrum Team Radar), showing team averages, min/max alignment spread, and clickable per-axis teammate notes explaining ratings.
 - **Built-in Templates** — Mad/Sad/Glad, Start/Stop/Continue, 4Ls, Sailboat, DAKI, Starfish, plus custom columns.
 - **Live Human Facilitation** — synced countdown timer with muteable Web Audio chime, `"I'm Done"` ready checkmarks, Raise Hand / Speaking Queue (`✋ #1, #2`), step progression, host-only transfer with automatic disconnect recovery (claim host if the current host goes offline for 20s), participant presence avatars (real display names, no anonymous mode), and local **Undo/Redo** (`Cmd/Ctrl+Z`, `Cmd/Ctrl+Shift+Z`) powered by `Y.UndoManager`.
+- **Resilient & Fast UX** — device-only **Recent Rooms** list on the landing page (stored solely in local `localStorage` with 1-click remove or clear), clear **Offline Queue Indicator** surfacing Yjs's local persistence and automatic resync when Wi-Fi blips, and route/mode code-splitting (landing loads without room sync, board, drag-and-drop, or export bundles).
 - **Exports** — Markdown, CSV, JSON, SVG (radar), and clean Print-to-PDF (`window.print()`).
 - **End-to-End Encrypted & Ephemeral** — every Yjs CRDT update is encrypted in the browser with Web Crypto **AES-GCM** using a 256-bit key stored only in the URL `#fragment` (never sent to the relay). State lives in participants' browsers and disappears when everyone leaves.
 

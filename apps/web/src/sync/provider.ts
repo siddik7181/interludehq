@@ -8,7 +8,7 @@ import {
   applyAwarenessUpdate,
   removeAwarenessStates,
 } from 'y-protocols/awareness';
-import { joinRoom, type MessageAction, type Room } from 'trystero';
+import type { MessageAction, Room } from 'trystero';
 import { decryptFrame, encryptFrame, fromBase64Url, importRoomKey, toBase64Url } from './crypto';
 
 const MSG_SYNC = 0;
@@ -23,6 +23,8 @@ export interface EncryptedProviderOptions {
   doc: Y.Doc;
   relayUrl?: string;
   onStatus?: (status: ConnectionStatus) => void;
+  onPendingEdits?: (count: number) => void;
+  onBrowserOffline?: (offline: boolean) => void;
 }
 
 export function resolveWsUrl(roomId: string, relayUrl?: string): string | null {
@@ -51,6 +53,8 @@ export class EncryptedYjsProvider {
   private readonly keyString: string;
   private readonly wsUrl: string | null;
   private readonly onStatus?: (status: ConnectionStatus) => void;
+  private readonly onPendingEdits?: (count: number) => void;
+  private readonly onBrowserOffline?: (offline: boolean) => void;
 
   private cryptoKey: CryptoKey | null = null;
   private ws: WebSocket | null = null;
@@ -58,6 +62,8 @@ export class EncryptedYjsProvider {
   private p2pAction: MessageAction<Uint8Array> | null = null;
   private bc: BroadcastChannel | null = null;
   private destroyed = false;
+  private currentStatus: ConnectionStatus = 'connecting';
+  private pendingEdits = 0;
   private reconnectDelay = 500;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
@@ -70,13 +76,47 @@ export class EncryptedYjsProvider {
     this.keyString = opts.keyString;
     this.wsUrl = resolveWsUrl(opts.roomId, opts.relayUrl);
     this.onStatus = opts.onStatus;
+    this.onPendingEdits = opts.onPendingEdits;
+    this.onBrowserOffline = opts.onBrowserOffline;
 
     this.restoreFromSessionStorage();
     this.doc.on('update', this.handleDocUpdate);
     this.awareness.on('update', this.handleAwarenessUpdate);
-    window.addEventListener('beforeunload', this.handleBeforeUnload);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('beforeunload', this.handleBeforeUnload);
+      window.addEventListener('online', this.handleBrowserOnline);
+      window.addEventListener('offline', this.handleBrowserOffline);
+    }
+
+    if (this.isBrowserOffline()) {
+      this.onBrowserOffline?.(true);
+      this.emitStatus('disconnected');
+    }
 
     void this.init();
+  }
+
+  private isBrowserOffline(): boolean {
+    return typeof navigator !== 'undefined' && navigator.onLine === false;
+  }
+
+  private isTransportOpen(): boolean {
+    if (this.isBrowserOffline()) return false;
+    if (this.wsUrl) {
+      return Boolean(this.ws && this.ws.readyState === WebSocket.OPEN);
+    }
+    return this.currentStatus === 'connected';
+  }
+
+  private emitStatus(status: ConnectionStatus): void {
+    this.currentStatus = status;
+    this.onStatus?.(status);
+  }
+
+  private setPendingEdits(count: number): void {
+    if (this.pendingEdits === count) return;
+    this.pendingEdits = count;
+    this.onPendingEdits?.(count);
   }
 
   private get storageKey(): string {
@@ -95,7 +135,7 @@ export class EncryptedYjsProvider {
   }
 
   private scheduleLocalSave(): void {
-    if (this.saveTimer !== null) return;
+    if (this.saveTimer !== null || typeof window === 'undefined') return;
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
       try {
@@ -115,6 +155,26 @@ export class EncryptedYjsProvider {
     }
   }
 
+  reconnectNow(): void {
+    if (this.destroyed || !this.cryptoKey || this.isBrowserOffline()) return;
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnectDelay = 500;
+    if (this.wsUrl) {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) return;
+      if (this.ws) {
+        const stale = this.ws;
+        this.ws = null;
+        stale.close();
+      }
+      this.connectWebSocket(this.wsUrl);
+    } else if (this.currentStatus !== 'connected') {
+      void this.connectP2P();
+    }
+  }
+
   private async init(): Promise<void> {
     try {
       this.cryptoKey = await importRoomKey(this.keyString);
@@ -122,16 +182,20 @@ export class EncryptedYjsProvider {
         this.connect();
       }
     } catch {
-      this.onStatus?.('error');
+      this.emitStatus('error');
     }
   }
 
   private connect(): void {
     if (this.destroyed || !this.cryptoKey) return;
+    if (this.isBrowserOffline()) {
+      this.emitStatus('disconnected');
+      return;
+    }
     if (this.wsUrl) {
       this.connectWebSocket(this.wsUrl);
     } else {
-      this.connectP2P();
+      void this.connectP2P();
     }
   }
 
@@ -144,10 +208,17 @@ export class EncryptedYjsProvider {
 
     // Push local state on reconnect/reload so peers receive any offline edits immediately.
     if (this.doc.store.clients.size > 0) {
+      const pendingBeforePush = this.pendingEdits;
       const updateEncoder = encoding.createEncoder();
       encoding.writeVarUint(updateEncoder, MSG_SYNC);
       syncProtocol.writeUpdate(updateEncoder, Y.encodeStateAsUpdate(this.doc));
-      void this.sendEncrypted(encoding.toUint8Array(updateEncoder), targetPeerId);
+      void this.sendEncrypted(encoding.toUint8Array(updateEncoder), targetPeerId).then((sent) => {
+        if (sent && !this.destroyed && this.pendingEdits <= pendingBeforePush) {
+          this.setPendingEdits(0);
+        }
+      });
+    } else if (this.isTransportOpen()) {
+      this.setPendingEdits(0);
     }
 
     // Broadcast our own awareness and ask peers for theirs.
@@ -173,7 +244,7 @@ export class EncryptedYjsProvider {
 
   private connectWebSocket(wsUrl: string): void {
     if (this.destroyed || !this.cryptoKey) return;
-    this.onStatus?.('connecting');
+    this.emitStatus('connecting');
 
     const ws = new WebSocket(wsUrl);
     ws.binaryType = 'arraybuffer';
@@ -182,7 +253,7 @@ export class EncryptedYjsProvider {
     ws.onopen = () => {
       if (this.destroyed || this.ws !== ws) return;
       this.reconnectDelay = 500;
-      this.onStatus?.('connected');
+      this.emitStatus('connected');
       this.sendInitialSync();
       this.clearPingTimer();
       this.pingTimer = window.setInterval(() => {
@@ -203,8 +274,10 @@ export class EncryptedYjsProvider {
         this.clearPingTimer();
       }
       if (this.destroyed) return;
-      this.onStatus?.('disconnected');
-      this.scheduleReconnect();
+      this.emitStatus('disconnected');
+      if (!this.isBrowserOffline()) {
+        this.scheduleReconnect();
+      }
     };
 
     ws.onerror = () => {
@@ -212,12 +285,12 @@ export class EncryptedYjsProvider {
     };
   }
 
-  private connectP2P(): void {
+  private async connectP2P(): Promise<void> {
     if (this.destroyed || !this.cryptoKey) return;
-    this.onStatus?.('connecting');
+    this.emitStatus('connecting');
 
     // Instant same-browser multi-tab sync without waiting for ICE.
-    if (typeof BroadcastChannel !== 'undefined') {
+    if (!this.bc && typeof BroadcastChannel !== 'undefined') {
       const bc = new BroadcastChannel(`interlude:p2p:${this.roomId}`);
       bc.onmessage = (event: MessageEvent) => {
         if (event.data instanceof Uint8Array) {
@@ -230,7 +303,17 @@ export class EncryptedYjsProvider {
       this.sendInitialSync();
     }
 
-    // Serverless WebRTC mesh using public Nostr WSS relays for SDP/ICE signaling.
+    // Lazy-load WebRTC/Nostr signaling only when no relay URL is configured.
+    let joinRoom: typeof import('trystero').joinRoom;
+    try {
+      ({ joinRoom } = await import('trystero'));
+    } catch {
+      if (!this.destroyed) this.emitStatus('error');
+      return;
+    }
+    if (this.destroyed || !this.cryptoKey || this.isBrowserOffline()) return;
+
+    void this.p2pRoom?.leave();
     const room = joinRoom(
       {
         appId: 'interlude-v1',
@@ -256,18 +339,18 @@ export class EncryptedYjsProvider {
 
     room.ready
       .then(() => {
-        if (this.destroyed) return;
-        this.onStatus?.('connected');
+        if (this.destroyed || this.p2pRoom !== room) return;
+        this.emitStatus('connected');
         this.sendInitialSync();
       })
       .catch(() => {
-        if (this.destroyed) return;
-        this.onStatus?.('error');
+        if (this.destroyed || this.p2pRoom !== room) return;
+        this.emitStatus('error');
       });
   }
 
   private scheduleReconnect(): void {
-    if (this.destroyed || this.reconnectTimer !== null) return;
+    if (this.destroyed || this.reconnectTimer !== null || this.isBrowserOffline()) return;
     const delay = this.reconnectDelay;
     this.reconnectDelay = Math.min(this.reconnectDelay * 2, 5000);
     this.reconnectTimer = window.setTimeout(() => {
@@ -276,24 +359,25 @@ export class EncryptedYjsProvider {
     }, delay);
   }
 
-  private async sendEncrypted(payload: Uint8Array, targetPeerId?: string): Promise<void> {
-    if (!this.cryptoKey || this.destroyed) return;
+  private async sendEncrypted(payload: Uint8Array, targetPeerId?: string): Promise<boolean> {
+    if (!this.cryptoKey || this.destroyed) return false;
     if (this.wsUrl) {
-      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
       try {
         const frame = await encryptFrame(this.cryptoKey, payload);
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
           this.ws.send(frame);
+          return true;
         }
       } catch {
         // Drop failed frame; next sync step reconciles state.
       }
-      return;
+      return false;
     }
 
     try {
       const frame = await encryptFrame(this.cryptoKey, payload);
-      if (this.destroyed) return;
+      if (this.destroyed) return false;
       if (!targetPeerId && this.bc) {
         this.bc.postMessage(frame);
       }
@@ -304,8 +388,10 @@ export class EncryptedYjsProvider {
             // Peer may have disconnected mid-send.
           });
       }
+      return this.currentStatus === 'connected';
     } catch {
       // Drop failed frame; next sync step reconciles state.
+      return false;
     }
   }
 
@@ -346,10 +432,19 @@ export class EncryptedYjsProvider {
   private handleDocUpdate = (update: Uint8Array, origin: unknown): void => {
     this.scheduleLocalSave();
     if (origin === this) return;
+    if (origin === 'local-restore') return;
+    if (!this.isTransportOpen()) {
+      this.setPendingEdits(this.pendingEdits + 1);
+      return;
+    }
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, MSG_SYNC);
     syncProtocol.writeUpdate(encoder, update);
-    void this.sendEncrypted(encoding.toUint8Array(encoder));
+    void this.sendEncrypted(encoding.toUint8Array(encoder)).then((sent) => {
+      if (!sent && !this.destroyed) {
+        this.setPendingEdits(this.pendingEdits + 1);
+      }
+    });
   };
 
   private handleAwarenessUpdate = (
@@ -364,13 +459,39 @@ export class EncryptedYjsProvider {
     void this.sendEncrypted(encoding.toUint8Array(encoder));
   };
 
+  private handleBrowserOffline = (): void => {
+    if (this.destroyed) return;
+    this.onBrowserOffline?.(true);
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.clearPingTimer();
+    if (this.ws) {
+      const stale = this.ws;
+      this.ws = null;
+      stale.close();
+    }
+    this.emitStatus('disconnected');
+  };
+
+  private handleBrowserOnline = (): void => {
+    if (this.destroyed) return;
+    this.onBrowserOffline?.(false);
+    this.reconnectNow();
+  };
+
   private handleBeforeUnload = (): void => {
     removeAwarenessStates(this.awareness, [this.doc.clientID], 'window-unload');
   };
 
   destroy(): void {
     this.destroyed = true;
-    window.removeEventListener('beforeunload', this.handleBeforeUnload);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('beforeunload', this.handleBeforeUnload);
+      window.removeEventListener('online', this.handleBrowserOnline);
+      window.removeEventListener('offline', this.handleBrowserOffline);
+    }
     this.doc.off('update', this.handleDocUpdate);
     this.awareness.off('update', this.handleAwarenessUpdate);
     removeAwarenessStates(this.awareness, [this.doc.clientID], 'destroy');

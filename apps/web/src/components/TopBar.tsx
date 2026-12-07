@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Y from 'yjs';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import {
   Check,
@@ -13,12 +13,14 @@ import {
   Play,
   Plus,
   Redo2,
+  RefreshCw,
   RotateCcw,
   Timer,
   Undo2,
   Users,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
 } from 'lucide-react';
 import {
@@ -47,6 +49,9 @@ interface TopBarProps {
   participants: Participant[];
   currentUserId: string;
   status: ConnectionStatus;
+  pendingEdits: number;
+  isBrowserOffline: boolean;
+  onReconnectNow: () => void;
   isHandRaised: boolean;
   onToggleHand: () => void;
   canUndo: boolean;
@@ -70,6 +75,9 @@ export function TopBar({
   participants,
   currentUserId,
   status,
+  pendingEdits,
+  isBrowserOffline,
+  onReconnectNow,
   isHandRaised,
   onToggleHand,
   canUndo,
@@ -83,11 +91,46 @@ export function TopBar({
   const [now, setNow] = useState(() => Date.now());
   const [timerMuted, setTimerMuted] = useState(() => isTimerSoundMuted());
   const [hostOfflineSince, setHostOfflineSince] = useState<number | null>(null);
+  const [hasConnectedOnce, setHasConnectedOnce] = useState(false);
+  const wasOfflineBannerRef = useRef(false);
+  const hadPendingEditsRef = useRef(false);
   const wasRunningEndRef = useRef<number | null>(null);
   const chimedEndRef = useRef<number | null>(null);
 
   const isFacilitator =
     Boolean(snapshot.facilitatorId) && snapshot.facilitatorId === currentUserId;
+
+  const showOfflineBanner =
+    isBrowserOffline ||
+    status === 'disconnected' ||
+    status === 'error' ||
+    (status === 'connecting' && hasConnectedOnce);
+
+  useEffect(() => {
+    if (pendingEdits > 0) {
+      hadPendingEditsRef.current = true;
+    }
+  }, [pendingEdits]);
+
+  useEffect(() => {
+    if (showOfflineBanner) {
+      wasOfflineBannerRef.current = true;
+    }
+  }, [showOfflineBanner]);
+
+  useEffect(() => {
+    if (status === 'connected' && !isBrowserOffline) {
+      setHasConnectedOnce(true);
+      if (wasOfflineBannerRef.current) {
+        wasOfflineBannerRef.current = false;
+        const hadPending = hadPendingEditsRef.current;
+        hadPendingEditsRef.current = false;
+        toast.success(
+          hadPending ? 'Back online — queued edits synced' : 'Back online — live sync restored',
+        );
+      }
+    }
+  }, [status, isBrowserOffline]);
 
   useEffect(() => {
     if (!snapshot.config.timerEndsAt) return;
@@ -220,18 +263,33 @@ export function TopBar({
   };
 
   const statusColor =
-    status === 'connected'
+    !isBrowserOffline && status === 'connected'
       ? 'bg-[#2E8B57]'
-      : status === 'connecting'
-        ? 'bg-[#C4821D]'
+      : !isBrowserOffline && status === 'connecting'
+        ? 'bg-[#C4821D] animate-pulse'
         : 'bg-[#C94A3F]';
+
+  const statusTooltip = isBrowserOffline
+    ? 'Offline — edits saved locally · E2E Encrypted'
+    : status === 'connected'
+      ? 'Live · E2E Encrypted'
+      : status === 'connecting'
+        ? 'Connecting… · E2E Encrypted'
+        : 'Offline — syncing when back · E2E Encrypted';
+
+  const offlineMessage =
+    status === 'error'
+      ? 'Connection error — edits saved locally, retry to reconnect'
+      : pendingEdits > 0
+        ? `Offline — ${pendingEdits} ${pendingEdits === 1 ? 'edit' : 'edits'} saved locally, syncing when back`
+        : 'Offline — edits saved locally, syncing when back';
 
   return (
     <header className="no-print sticky top-0 z-20 border-b border-[var(--border-hairline)] bg-[var(--bg-glass)] backdrop-blur-xl">
       <div className="mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-2.5 sm:px-6">
         {/* Session Title & Connection Indicator */}
         <div className="flex min-w-0 items-center gap-2.5">
-          <Tip label={`Relay: ${status} · E2E Encrypted`}>
+          <Tip label={statusTooltip}>
             <span className="flex h-2.5 w-2.5 shrink-0 items-center justify-center">
               <span className={cn('h-2 w-2 rounded-full', statusColor)} />
             </span>
@@ -632,6 +690,43 @@ export function TopBar({
           </div>
         </div>
       )}
+
+      {/* Calm Offline Queue Strip (only shown on actual offline / disconnect / error) */}
+      <AnimatePresence initial={false}>
+        {showOfflineBanner && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            role="status"
+            aria-live="polite"
+            className={cn(
+              'overflow-hidden border-t border-[var(--border-hairline)]',
+              status === 'error'
+                ? 'bg-[var(--danger-bg)] text-[var(--danger-fg)]'
+                : 'bg-[var(--tag-amber-bg)] text-[var(--tag-amber-fg)]',
+            )}
+          >
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-xs sm:px-6">
+              <div className="flex items-center gap-2 font-medium">
+                <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                <span>{offlineMessage}</span>
+              </div>
+              {!isBrowserOffline && status !== 'connected' && (
+                <button
+                  type="button"
+                  onClick={onReconnectNow}
+                  className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--fg-primary)] shadow-card transition hover:opacity-85"
+                >
+                  <RefreshCw className={cn('h-3 w-3', status === 'connecting' && 'animate-spin')} />
+                  Retry now
+                </button>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 }

@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type * as Y from 'yjs';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 import { Shuffle } from 'lucide-react';
 import { generateRoomId, generateRoomKey } from './sync/crypto';
@@ -8,15 +7,18 @@ import {
   loadLocalUser,
   parseRoomHash,
   saveLocalUserProfile,
-  useRoom,
   type LocalUser,
   type ParsedRoomHash,
-} from './sync/useRoom';
-import { initRadarDoc, initRetroDoc } from './model/store';
+} from './sync/session';
+import {
+  clearRecentRooms,
+  loadRecentRooms,
+  recordRecentRoom,
+  removeRecentRoom,
+  type RecentRoom,
+} from './lib/recentRooms';
+import type { SessionMode } from './model/types';
 import { Landing, type CreateRoomPayload } from './components/Landing';
-import { TopBar } from './components/TopBar';
-import { RetroBoard } from './components/RetroBoard';
-import { RadarBoard } from './components/RadarBoard';
 import { BaseTooltip, Button, Input, ModalDialog } from './components/ui/primitives';
 import {
   UserAvatar,
@@ -26,6 +28,8 @@ import {
   pickUniqueAvatarSeed,
 } from './components/ui/UserAvatar';
 import { useTheme } from './lib/theme';
+
+const RoomView = lazy(() => import('./components/RoomView'));
 
 const EMPTY_TAKEN_AVATARS: ReadonlySet<string> = new Set();
 
@@ -127,184 +131,13 @@ function NamePromptModal({
   );
 }
 
-function RoomView({
-  route,
-  user,
-  pendingInit,
-  onClearPendingInit,
-  onAvatarResolved,
-  onTakenAvatarsChange,
-  onEditProfile,
-  onLeave,
-}: {
-  route: ParsedRoomHash;
-  user: LocalUser;
-  pendingInit: CreateRoomPayload | null;
-  onClearPendingInit: () => void;
-  onAvatarResolved: (nextSeed: string) => void;
-  onTakenAvatarsChange: (taken: ReadonlySet<string>) => void;
-  onEditProfile: () => void;
-  onLeave: () => void;
-}) {
-  const pendingRef = useRef(pendingInit);
-  pendingRef.current = pendingInit;
-
-  const handleDocReady = useCallback(
-    (doc: Y.Doc) => {
-      const payload = pendingRef.current;
-      if (!payload) return;
-      if (payload.mode === 'retro' && payload.columns) {
-        initRetroDoc(doc, {
-          title: payload.title,
-          columns: payload.columns,
-          facilitatorId: user.id,
-          maxVotes: payload.maxVotes,
-        });
-      } else if (payload.mode === 'radar' && payload.axes) {
-        initRadarDoc(doc, {
-          title: payload.title,
-          axes: payload.axes,
-          facilitatorId: user.id,
-        });
-      }
-      onClearPendingInit();
-    },
-    [user.id, onClearPendingInit],
-  );
-
-  const {
-    doc,
-    snapshot,
-    participants,
-    status,
-    takenAvatarSignatures,
-    isReady,
-    toggleReady,
-    isHandRaised,
-    toggleHand,
-    canUndo,
-    canRedo,
-    undo,
-    redo,
-    leaveRoom,
-  } = useRoom(
-    route.roomId,
-    route.keyString,
-    user,
-    handleDocReady,
-    onAvatarResolved,
-  );
-
-  const handleUndo = useCallback(() => {
-    if (undo()) toast('Undone');
-  }, [undo]);
-
-  const handleRedo = useCallback(() => {
-    if (redo()) toast('Redone');
-  }, [redo]);
-
-  // Global Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (or Ctrl+Y) outside text inputs
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      const key = e.key.toLowerCase();
-      if (key === 'z' && !e.shiftKey) {
-        if (undo()) {
-          e.preventDefault();
-          toast('Undone');
-        }
-      } else if ((key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey)) {
-        if (redo()) {
-          e.preventDefault();
-          toast('Redone');
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo, redo]);
-
-  useEffect(() => {
-    onTakenAvatarsChange(takenAvatarSignatures);
-  }, [takenAvatarSignatures, onTakenAvatarsChange]);
-
-  useEffect(
-    () => () => {
-      onTakenAvatarsChange(EMPTY_TAKEN_AVATARS);
-    },
-    [onTakenAvatarsChange],
-  );
-
-  const handleLeave = () => {
-    leaveRoom();
-    onLeave();
-  };
-
-  const resolvedAvatarSeed =
-    participants.find((p) => p.clientId === doc.clientID)?.avatarSeed ||
-    user.avatarSeed ||
-    user.name;
-
+function RoomLoadingFallback() {
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--fg-primary)] transition-colors duration-200">
-      <TopBar
-        doc={doc}
-        snapshot={snapshot}
-        participants={participants}
-        currentUserId={user.id}
-        status={status}
-        isHandRaised={isHandRaised}
-        onToggleHand={toggleHand}
-        canUndo={canUndo}
-        canRedo={canRedo}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        onEditProfile={onEditProfile}
-        onLeave={handleLeave}
-      />
-
-      {!snapshot.initialized ? (
-        <div className="mx-auto flex max-w-md flex-col items-center px-4 py-28 text-center">
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--border-hairline)] border-t-[var(--fg-primary)]" />
-          <div className="mt-4 text-sm font-medium text-[var(--fg-primary)]">
-            Syncing encrypted session…
-          </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-[var(--fg-secondary)]">
-            Waiting for a teammate in this room to share the live state. If this is an old link,
-            return home to start a fresh session.
-          </p>
-        </div>
-      ) : snapshot.mode === 'radar' ? (
-        <RadarBoard
-          doc={doc}
-          snapshot={snapshot}
-          participants={participants}
-          currentUserId={user.id}
-          currentUserName={user.name || 'Guest'}
-          currentUserAvatarSeed={resolvedAvatarSeed}
-        />
-      ) : (
-        <RetroBoard
-          doc={doc}
-          snapshot={snapshot}
-          participants={participants}
-          currentUserId={user.id}
-          currentUserName={user.name || 'Guest'}
-          currentUserAvatarSeed={resolvedAvatarSeed}
-          isReady={isReady}
-          onToggleReady={toggleReady}
-        />
-      )}
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--bg-canvas)] px-4 text-center text-[var(--fg-primary)]">
+      <div className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--border-hairline)] border-t-[var(--fg-primary)]" />
+      <div className="mt-4 text-sm font-medium text-[var(--fg-primary)]">
+        Opening encrypted room…
+      </div>
     </div>
   );
 }
@@ -319,6 +152,7 @@ export function App() {
     parseRoomHash(window.location.hash),
   );
   const [pendingInit, setPendingInit] = useState<CreateRoomPayload | null>(null);
+  const [recentRooms, setRecentRooms] = useState<RecentRoom[]>(() => loadRecentRooms());
 
   useEffect(() => {
     const onHashChange = () => {
@@ -333,6 +167,28 @@ export function App() {
     const keyString = generateRoomKey();
     setPendingInit(payload);
     window.location.hash = buildRoomHash(roomId, keyString);
+  };
+
+  const handleRoomVisited = useCallback(
+    (entry: { roomId: string; keyString: string; title: string; mode: SessionMode }) => {
+      setRecentRooms(recordRecentRoom(entry));
+    },
+    [],
+  );
+
+  const handleOpenRecentRoom = (room: RecentRoom) => {
+    setPendingInit(null);
+    window.location.hash = buildRoomHash(room.roomId, room.keyString);
+  };
+
+  const handleRemoveRecentRoom = (roomId: string) => {
+    setRecentRooms(removeRecentRoom(roomId));
+  };
+
+  const handleClearRecentRooms = () => {
+    clearRecentRooms();
+    setRecentRooms([]);
+    toast('Cleared recent rooms from this device');
   };
 
   const handleSetProfile = (name: string, avatarSeed: string) => {
@@ -388,21 +244,28 @@ export function App() {
         <Landing
           userName={user.name}
           userAvatarSeed={user.avatarSeed}
+          recentRooms={recentRooms}
           onEditName={() => setEditingName(true)}
           onCreateRoom={handleCreateRoom}
+          onOpenRecentRoom={handleOpenRecentRoom}
+          onRemoveRecentRoom={handleRemoveRecentRoom}
+          onClearRecentRooms={handleClearRecentRooms}
         />
       ) : (
-        <RoomView
-          key={route.roomId}
-          route={route}
-          user={user}
-          pendingInit={pendingInit}
-          onClearPendingInit={() => setPendingInit(null)}
-          onAvatarResolved={handleAvatarResolved}
-          onTakenAvatarsChange={setTakenAvatarSignatures}
-          onEditProfile={() => setEditingName(true)}
-          onLeave={handleLeave}
-        />
+        <Suspense fallback={<RoomLoadingFallback />}>
+          <RoomView
+            key={route.roomId}
+            route={route}
+            user={user}
+            pendingInit={pendingInit}
+            onClearPendingInit={() => setPendingInit(null)}
+            onAvatarResolved={handleAvatarResolved}
+            onTakenAvatarsChange={setTakenAvatarSignatures}
+            onRoomVisited={handleRoomVisited}
+            onEditProfile={() => setEditingName(true)}
+            onLeave={handleLeave}
+          />
+        </Suspense>
       )}
     </BaseTooltip.Provider>
   );

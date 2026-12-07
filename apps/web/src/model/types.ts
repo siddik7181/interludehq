@@ -1,5 +1,11 @@
 export type SessionMode = 'retro' | 'radar';
 
+export const MAX_CARD_LENGTH = 2000;
+export const MAX_ACTION_LENGTH = 500;
+export const MAX_TITLE_LENGTH = 120;
+export const MAX_SHORT_TEXT_LENGTH = 200;
+export const MAX_TAG_LENGTH = 40;
+
 export type RetroStep = 'icebreaker' | 'comments' | 'group' | 'vote' | 'discuss' | 'close';
 
 export const RETRO_STEPS: { id: RetroStep; label: string }[] = [

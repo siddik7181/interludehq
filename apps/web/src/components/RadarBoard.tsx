@@ -22,7 +22,6 @@ import {
   setRadarNote,
   setRadarScore,
 } from '../model/store';
-import { downloadTextFile, exportRadarCsv, exportRadarMarkdown } from '../model/export';
 import type { Participant, RoomSnapshot } from '../model/types';
 import { Button, Input, Tip } from './ui/primitives';
 import { UserAvatar } from './ui/UserAvatar';
@@ -114,9 +113,10 @@ export function RadarBoard({
   const slug =
     snapshot.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'radar';
 
-  const handleExportSvg = () => {
+  const handleExportSvg = async () => {
     if (!svgRef.current) return;
     const serialized = new XMLSerializer().serializeToString(svgRef.current);
+    const { downloadTextFile } = await import('../model/export');
     downloadTextFile(`${slug}.svg`, serialized, 'image/svg+xml');
     toast.success('Exported radar as SVG');
   };
@@ -166,7 +166,8 @@ export function RadarBoard({
             type="button"
             variant="secondary"
             size="xs"
-            onClick={() => {
+            onClick={async () => {
+              const { downloadTextFile, exportRadarMarkdown } = await import('../model/export');
               downloadTextFile(`${slug}.md`, exportRadarMarkdown(snapshot), 'text/markdown');
               toast.success('Exported Markdown report');
             }}
@@ -178,7 +179,8 @@ export function RadarBoard({
             type="button"
             variant="secondary"
             size="xs"
-            onClick={() => {
+            onClick={async () => {
+              const { downloadTextFile, exportRadarCsv } = await import('../model/export');
               downloadTextFile(`${slug}.csv`, exportRadarCsv(snapshot), 'text/csv');
               toast.success('Exported CSV');
             }}

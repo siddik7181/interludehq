@@ -1,26 +1,33 @@
 import * as Y from 'yjs';
-import type {
-  ActionItem,
-  CardGroup,
-  CardReactionEmoji,
-  CheckInMood,
-  ColumnDef,
-  IcebreakerState,
-  RadarAxis,
-  RadarNote,
-  RetroCard,
-  RetroStep,
-  RoomConfig,
-  RoomSnapshot,
-  SessionMode,
+import {
+  MAX_ACTION_LENGTH,
+  MAX_CARD_LENGTH,
+  MAX_SHORT_TEXT_LENGTH,
+  MAX_TAG_LENGTH,
+  MAX_TITLE_LENGTH,
+  type ActionItem,
+  type CardGroup,
+  type CardReactionEmoji,
+  type CheckInMood,
+  type ColumnDef,
+  type IcebreakerState,
+  type RadarAxis,
+  type RadarNote,
+  type RetroCard,
+  type RetroStep,
+  type RoomConfig,
+  type RoomSnapshot,
+  type SessionMode,
 } from './types';
 import { getRandomIcebreakerQuestion } from './icebreakers';
 
-export const MAX_CARD_LENGTH = 2000;
-export const MAX_ACTION_LENGTH = 500;
-export const MAX_TITLE_LENGTH = 120;
-export const MAX_SHORT_TEXT_LENGTH = 200;
-export const MAX_TAG_LENGTH = 40;
+export {
+  MAX_ACTION_LENGTH,
+  MAX_CARD_LENGTH,
+  MAX_SHORT_TEXT_LENGTH,
+  MAX_TAG_LENGTH,
+  MAX_TITLE_LENGTH,
+};
 
 /**
  * Transaction origin used for local user edits tracked by Y.UndoManager.

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
@@ -33,6 +33,7 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Search,
   Shuffle,
   Sparkles,
   Square,
@@ -74,12 +75,11 @@ import {
   updateConfig,
 } from '../model/store';
 import {
-  downloadTextFile,
-  exportRetroCsv,
-  exportRetroJson,
-  exportRetroMarkdown,
-  formatActionsChecklist,
-} from '../model/export';
+  cardMatchesFilter,
+  extractCardAuthors,
+  hasActiveBoardFilter,
+  type BoardFilterState,
+} from '../lib/boardFilter';
 import {
   CARD_REACTION_EMOJIS,
   CHECKIN_MOODS,
@@ -91,7 +91,7 @@ import {
   type RetroCard,
   type RoomSnapshot,
 } from '../model/types';
-import { Button, Input, Tip } from './ui/primitives';
+import { Button, Input, SelectMenu, Tip } from './ui/primitives';
 import { UserAvatar } from './ui/UserAvatar';
 import { cn } from '../lib/cn';
 
@@ -348,7 +348,21 @@ export function RetroBoard({
   const [manualSource, setManualSource] = useState<{ id: string; label: string } | null>(null);
   const [dismissedSpotlightId, setDismissedSpotlightId] = useState<string | null>(null);
   const [copiedFormat, setCopiedFormat] = useState<'markdown' | 'jira' | null>(null);
+  const [boardFilter, setBoardFilter] = useState<BoardFilterState>({
+    query: '',
+    authorId: 'all',
+    columnId: 'all',
+  });
   const actionInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (snapshot.step !== 'comments' && snapshot.step !== 'group') {
+      setBoardFilter({ query: '', authorId: 'all', columnId: 'all' });
+    }
+  }, [snapshot.step]);
+
+  const clearBoardFilter = () =>
+    setBoardFilter({ query: '', authorId: 'all', columnId: 'all' });
 
   const isFacilitator =
     Boolean(snapshot.facilitatorId) && snapshot.facilitatorId === currentUserId;
@@ -372,6 +386,7 @@ export function RetroBoard({
   const allReady = totalReadyParticipants > 0 && readyCount === totalReadyParticipants;
 
   const handleCopyChecklist = async (format: 'markdown' | 'jira') => {
+    const { formatActionsChecklist } = await import('../model/export');
     const text = formatActionsChecklist(snapshot.actions, format);
     if (!text) {
       toast('No action items to copy yet');
@@ -1117,7 +1132,8 @@ export function RetroBoard({
               type="button"
               variant="primary"
               size="md"
-              onClick={() => {
+              onClick={async () => {
+                const { downloadTextFile, exportRetroMarkdown } = await import('../model/export');
                 downloadTextFile(`${slug}.md`, exportRetroMarkdown(snapshot), 'text/markdown');
                 toast.success('Exported Markdown report');
               }}
@@ -1129,7 +1145,8 @@ export function RetroBoard({
               type="button"
               variant="secondary"
               size="md"
-              onClick={() => {
+              onClick={async () => {
+                const { downloadTextFile, exportRetroCsv } = await import('../model/export');
                 downloadTextFile(`${slug}.csv`, exportRetroCsv(snapshot), 'text/csv');
                 toast.success('Exported CSV');
               }}
@@ -1141,7 +1158,8 @@ export function RetroBoard({
               type="button"
               variant="secondary"
               size="md"
-              onClick={() => {
+              onClick={async () => {
+                const { downloadTextFile, exportRetroJson } = await import('../model/export');
                 downloadTextFile(`${slug}.json`, exportRetroJson(snapshot), 'application/json');
                 toast.success('Exported JSON');
               }}
@@ -1297,12 +1315,58 @@ export function RetroBoard({
   }
 
   // STEPS 2, 3, 4: COMMENTS, GROUP, VOTE
+  const isFilterStep = snapshot.step === 'comments' || snapshot.step === 'group';
+  const showFilterBar = isFilterStep && snapshot.cards.length > 0;
+  const cardAuthors = isFilterStep ? extractCardAuthors(snapshot.cards) : [];
+  const effectiveAuthorId =
+    boardFilter.authorId === 'all' || cardAuthors.some((a) => a.id === boardFilter.authorId)
+      ? boardFilter.authorId
+      : 'all';
+  const effectiveColumnId =
+    boardFilter.columnId === 'all' ||
+    snapshot.columns.some((c) => c.id === boardFilter.columnId)
+      ? boardFilter.columnId
+      : 'all';
+  const effectiveFilter: BoardFilterState = {
+    query: boardFilter.query,
+    authorId: effectiveAuthorId,
+    columnId: effectiveColumnId,
+  };
+  const isFiltered = isFilterStep && hasActiveBoardFilter(effectiveFilter);
+  const blurOthersActive = snapshot.step === 'comments' && snapshot.config.blurOthers;
+  const groupsById = new Map(snapshot.groups.map((g) => [g.id, g]));
+
+  const visibleColumns =
+    isFilterStep && effectiveFilter.columnId !== 'all'
+      ? snapshot.columns.filter((c) => c.id === effectiveFilter.columnId)
+      : snapshot.columns;
+
+  const matchedCardsByColId = new Map<string, RetroCard[]>();
+  let totalMatchedCards = 0;
+  for (const col of visibleColumns) {
+    const colCards = snapshot.cards.filter((c) => c.columnId === col.id);
+    const matched = isFiltered
+      ? colCards.filter((c) =>
+          cardMatchesFilter(c, {
+            filter: effectiveFilter,
+            groupsById,
+            blurOthersActive,
+            currentUserId,
+          }),
+        )
+      : colCards;
+    matchedCardsByColId.set(col.id, matched);
+    totalMatchedCards += matched.length;
+  }
+
   const gridColsClass =
-    snapshot.columns.length <= 2
-      ? 'md:grid-cols-2'
-      : snapshot.columns.length === 3
-        ? 'md:grid-cols-3'
-        : 'md:grid-cols-2 lg:grid-cols-4';
+    visibleColumns.length === 1 && snapshot.columns.length > 1
+      ? 'mx-auto max-w-2xl grid-cols-1'
+      : visibleColumns.length <= 2
+        ? 'md:grid-cols-2'
+        : visibleColumns.length === 3
+          ? 'md:grid-cols-3'
+          : 'md:grid-cols-2 lg:grid-cols-4';
 
   const boardContent = (
     <motion.main
@@ -1438,12 +1502,152 @@ export function RetroBoard({
         )}
       </div>
 
+      {/* Large-board search & filter bar (Comments & Group steps, hidden on empty boards) */}
+      {showFilterBar && (
+        <div
+          role="search"
+          aria-label="Filter board cards"
+          className="no-print mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-2"
+        >
+          <div className="relative flex min-w-[180px] flex-1 items-center sm:max-w-[260px]">
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--fg-muted)]" />
+            <input
+              type="text"
+              value={boardFilter.query}
+              onChange={(e) =>
+                setBoardFilter((prev) => ({ ...prev, query: e.target.value }))
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && boardFilter.query) {
+                  e.stopPropagation();
+                  setBoardFilter((prev) => ({ ...prev, query: '' }));
+                }
+              }}
+              placeholder={
+                snapshot.step === 'group' ? 'Filter cards or groups…' : 'Filter cards…'
+              }
+              aria-label="Filter cards by keyword"
+              className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] pl-8 pr-7 text-xs text-[var(--fg-primary)] shadow-card placeholder:text-[var(--fg-muted)] transition focus:border-[var(--border-strong)] focus:outline-none focus:ring-4 focus:ring-[var(--ring-focus)]"
+            />
+            {boardFilter.query && (
+              <button
+                type="button"
+                onClick={() => setBoardFilter((prev) => ({ ...prev, query: '' }))}
+                aria-label="Clear search query"
+                className="absolute right-1.5 flex h-5 w-5 items-center justify-center rounded-md text-[var(--fg-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--fg-primary)]"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+
+          <SelectMenu
+            value={effectiveAuthorId}
+            onValueChange={(next) =>
+              setBoardFilter((prev) => ({ ...prev, authorId: next }))
+            }
+            ariaLabel="Filter by author"
+            className="max-w-[190px]"
+            options={[
+              { value: 'all', label: 'All authors' },
+              ...cardAuthors.map((a) => ({
+                value: a.id,
+                label: `${a.name} (${a.count})`,
+              })),
+            ]}
+          />
+
+          {snapshot.columns.length > 1 && (
+            <div
+              role="group"
+              aria-label="Filter by column"
+              className="flex flex-wrap items-center gap-1"
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setBoardFilter((prev) => ({ ...prev, columnId: 'all' }))
+                }
+                aria-pressed={effectiveColumnId === 'all'}
+                className={cn(
+                  'inline-flex h-7 items-center rounded-lg px-2.5 text-[11.5px] font-medium transition',
+                  effectiveColumnId === 'all'
+                    ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-fg)] shadow-pill'
+                    : 'bg-[var(--bg-elevated)] text-[var(--fg-secondary)] shadow-card hover:text-[var(--fg-primary)]',
+                )}
+              >
+                All
+              </button>
+              {snapshot.columns.map((col) => {
+                const colStyle = COL_STYLES[col.color] ?? COL_STYLES.slate;
+                const active = effectiveColumnId === col.id;
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    onClick={() =>
+                      setBoardFilter((prev) => ({
+                        ...prev,
+                        columnId: prev.columnId === col.id ? 'all' : col.id,
+                      }))
+                    }
+                    aria-pressed={active}
+                    className={cn(
+                      'inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11.5px] font-medium transition',
+                      active
+                        ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-fg)] shadow-pill'
+                        : 'bg-[var(--bg-elevated)] text-[var(--fg-secondary)] shadow-card hover:text-[var(--fg-primary)]',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'h-1.5 w-1.5 shrink-0 rounded-full',
+                        active ? 'bg-current opacity-80' : colStyle.dot,
+                      )}
+                    />
+                    <span className="max-w-[120px] truncate">{col.title}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {(isFiltered || (blurOthersActive && effectiveFilter.query.trim().length > 0)) && (
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {blurOthersActive && effectiveFilter.query.trim().length > 0 && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-[var(--fg-muted)]">
+                  <EyeOff className="h-3 w-3" />
+                  Blurred cards hidden from search
+                </span>
+              )}
+              {isFiltered && (
+                <>
+                  <span className="text-[11px] font-medium tabular-nums text-[var(--fg-secondary)]">
+                    {totalMatchedCards} of {snapshot.cards.length}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={clearBoardFilter}
+                  >
+                    <X className="h-3 w-3" />
+                    Reset
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Quiet borderless columns */}
       <div className={`grid items-start gap-4 ${gridColsClass}`}>
-        {snapshot.columns.map((col) => {
+        {visibleColumns.map((col) => {
           const style = COL_STYLES[col.color] ?? COL_STYLES.slate;
           const colCards = snapshot.cards.filter((c) => c.columnId === col.id);
-          const ungrouped = colCards.filter((c) => !c.groupId);
+          const visibleColCards = matchedCardsByColId.get(col.id) ?? colCards;
+          const ungrouped = visibleColCards.filter((c) => !c.groupId);
           const colGroups = snapshot.groups.filter((g) => g.columnId === col.id);
           const draftText = drafts[col.id] || '';
 
@@ -1464,7 +1668,9 @@ export function RetroBoard({
                     {col.title}
                   </span>
                   <span className="text-[11px] font-medium tabular-nums text-[var(--fg-muted)]">
-                    {colCards.length}
+                    {isFiltered
+                      ? `${visibleColCards.length}/${colCards.length}`
+                      : colCards.length}
                   </span>
                 </div>
                 {col.prompt && (
@@ -1512,7 +1718,7 @@ export function RetroBoard({
                 )}
 
                 {colGroups.map((grp) => {
-                  const members = colCards.filter((c) => c.groupId === grp.id);
+                  const members = visibleColCards.filter((c) => c.groupId === grp.id);
                   if (members.length === 0) return null;
 
                   if (snapshot.step === 'group') {
@@ -1750,6 +1956,25 @@ export function RetroBoard({
                     </motion.div>
                   );
                 })}
+
+                {isFiltered && visibleColCards.length === 0 && (
+                  <div className="rounded-xl border border-dashed border-[var(--border-hairline)] px-3 py-5 text-center text-xs text-[var(--fg-muted)]">
+                    <p>
+                      No matching cards{visibleColumns.length > 1 ? ' in this column' : ''}.
+                    </p>
+                    {totalMatchedCards === 0 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={clearBoardFilter}
+                        className="mt-2"
+                      >
+                        Clear filters
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           );

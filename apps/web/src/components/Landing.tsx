@@ -1,9 +1,16 @@
 import { useState } from 'react';
-import { motion } from 'motion/react';
-import { ArrowRight, Columns3, Lock, Plus, Radar, Trash2 } from 'lucide-react';
-import { MAX_SHORT_TEXT_LENGTH, MAX_TITLE_LENGTH } from '../model/store';
+import { AnimatePresence, motion } from 'motion/react';
+import { ArrowRight, Clock, Columns3, Lock, Plus, Radar, Trash2, X } from 'lucide-react';
 import { RADAR_TEMPLATES, RETRO_TEMPLATES } from '../model/templates';
-import type { ColumnColor, ColumnDef, RadarAxis, SessionMode } from '../model/types';
+import {
+  MAX_SHORT_TEXT_LENGTH,
+  MAX_TITLE_LENGTH,
+  type ColumnColor,
+  type ColumnDef,
+  type RadarAxis,
+  type SessionMode,
+} from '../model/types';
+import { formatRelativeTime, type RecentRoom } from '../lib/recentRooms';
 import { Button, Input, SelectMenu, ThemeToggle, type SelectOption } from './ui/primitives';
 import { UserAvatar } from './ui/UserAvatar';
 import { cn } from '../lib/cn';
@@ -19,8 +26,12 @@ export interface CreateRoomPayload {
 interface LandingProps {
   userName: string;
   userAvatarSeed?: string;
+  recentRooms: RecentRoom[];
   onEditName: () => void;
   onCreateRoom: (payload: CreateRoomPayload) => void;
+  onOpenRecentRoom: (room: RecentRoom) => void;
+  onRemoveRecentRoom: (roomId: string) => void;
+  onClearRecentRooms: () => void;
 }
 
 const SWATCH_DOT: Record<ColumnColor, string> = {
@@ -41,15 +52,28 @@ const COLOR_OPTIONS: SelectOption<ColumnColor>[] = [
   { value: 'slate', label: 'Stone', dotClass: SWATCH_DOT.slate },
 ];
 
-export function Landing({ userName, userAvatarSeed, onEditName, onCreateRoom }: LandingProps) {
+export function Landing({
+  userName,
+  userAvatarSeed,
+  recentRooms,
+  onEditName,
+  onCreateRoom,
+  onOpenRecentRoom,
+  onRemoveRecentRoom,
+  onClearRecentRooms,
+}: LandingProps) {
   const [mode, setMode] = useState<SessionMode>('retro');
   const [title, setTitle] = useState('Sprint Retrospective');
   const [selectedRetroId, setSelectedRetroId] = useState(RETRO_TEMPLATES[0].id);
   const [columns, setColumns] = useState<Omit<ColumnDef, 'id'>[]>(RETRO_TEMPLATES[0].columns);
   const [maxVotes, setMaxVotes] = useState(5);
+  const [showAllRecent, setShowAllRecent] = useState(false);
 
   const [selectedRadarId, setSelectedRadarId] = useState(RADAR_TEMPLATES[0].id);
   const [axes, setAxes] = useState<Omit<RadarAxis, 'id'>[]>(RADAR_TEMPLATES[0].axes);
+
+  const visibleRecentRooms = showAllRecent ? recentRooms : recentRooms.slice(0, 3);
+  const hiddenRecentCount = Math.max(0, recentRooms.length - visibleRecentRooms.length);
 
   const handleSelectRetroTemplate = (id: string) => {
     setSelectedRetroId(id);
@@ -120,6 +144,90 @@ export function Landing({ userName, userAvatarSeed, onEditName, onCreateRoom }: 
             Calm, live retrospectives and team health radars. Zero accounts, zero AI, zero paywalls.
           </p>
         </motion.header>
+
+        {/* Device-Only Recent Rooms (hidden when empty) */}
+        <AnimatePresence initial={false}>
+          {recentRooms.length > 0 && (
+            <motion.section
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2 }}
+              aria-label="Recent rooms on this device"
+              className="mb-9"
+            >
+              <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--fg-muted)]">
+                  <Clock className="h-3 w-3" />
+                  <span>Recent on this device</span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={onClearRecentRooms}
+                  className="h-6 px-2 text-[11px] text-[var(--fg-muted)] hover:text-[var(--fg-primary)]"
+                >
+                  Clear all
+                </Button>
+              </div>
+              <div className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55">
+                {visibleRecentRooms.map((room) => {
+                  const ModeIcon = room.mode === 'radar' ? Radar : Columns3;
+                  return (
+                    <div
+                      key={room.roomId}
+                      className="group flex items-center gap-2 px-3 py-2 transition-colors hover:bg-[var(--bg-hover)]/70"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onOpenRecentRoom(room)}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 text-left focus:outline-none"
+                      >
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-elevated)] text-[var(--fg-secondary)] shadow-card">
+                          <ModeIcon className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-medium text-[var(--fg-primary)]">
+                            {room.title}
+                          </span>
+                          <span className="block text-[11px] text-[var(--fg-muted)]">
+                            {room.mode === 'radar' ? 'Team Radar' : 'Retrospective'} ·{' '}
+                            {formatRelativeTime(room.lastVisitedAt)}
+                          </span>
+                        </span>
+                        <span className="hidden items-center gap-1 text-[11.5px] font-medium text-[var(--fg-muted)] transition-colors group-hover:text-[var(--fg-primary)] sm:inline-flex">
+                          Rejoin
+                          <ArrowRight className="h-3 w-3" />
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveRecentRoom(room.roomId)}
+                        title={`Remove "${room.title}" from this device`}
+                        aria-label={`Remove ${room.title}`}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--fg-muted)] opacity-60 transition hover:bg-[var(--danger-bg)] hover:text-[var(--danger-fg)] hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              {recentRooms.length > 3 && (
+                <div className="mt-1.5 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllRecent((prev) => !prev)}
+                    className="rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--fg-muted)] transition hover:text-[var(--fg-primary)]"
+                  >
+                    {showAllRecent ? 'Show fewer' : `Show ${hiddenRecentCount} more`}
+                  </button>
+                </div>
+              )}
+            </motion.section>
+          )}
+        </AnimatePresence>
 
         {/* Segmented Mode Switcher */}
         <div className="mb-10 flex justify-center">
