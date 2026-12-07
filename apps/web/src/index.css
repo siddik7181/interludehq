@@ -28,6 +28,8 @@
   --danger-fg: #b4342b;
   --danger-bg: #fdf0ee;
   --danger-border: #f5d2cd;
+  --danger-blink-bg: #f9cfc9;
+  --danger-blink-ring: rgba(180, 52, 43, 0.28);
 
   --ring-focus: rgba(28, 27, 24, 0.08);
 
@@ -73,6 +75,8 @@
   --danger-fg: #f08076;
   --danger-bg: rgba(224, 82, 70, 0.14);
   --danger-border: rgba(224, 82, 70, 0.28);
+  --danger-blink-bg: rgba(224, 82, 70, 0.4);
+  --danger-blink-ring: rgba(240, 128, 118, 0.42);
 
   --ring-focus: rgba(236, 235, 231, 0.12);
 
@@ -135,6 +139,35 @@
 
 .shadow-pill {
   box-shadow: var(--shadow-pill);
+}
+
+@keyframes timer-expired-blink {
+  0%,
+  100% {
+    background-color: var(--danger-bg);
+    border-color: var(--danger-border);
+    box-shadow: 0 0 0 0 transparent;
+  }
+  30% {
+    background-color: var(--danger-blink-bg);
+    border-color: var(--danger-fg);
+    box-shadow: 0 0 0 3px var(--danger-blink-ring);
+  }
+  75% {
+    background-color: var(--bg-subtle);
+    border-color: var(--border-hairline);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.animate-timer-expired-blink {
+  animation: timer-expired-blink 800ms ease-in-out 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-timer-expired-blink {
+    animation: none;
+  }
 }
 
 @media print {

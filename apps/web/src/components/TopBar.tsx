@@ -36,7 +36,14 @@ import {
 } from '../model/store';
 import { RETRO_STEPS, type Participant, type RetroStep, type RoomSnapshot } from '../model/types';
 import type { ConnectionStatus } from '../sync/provider';
-import { isTimerSoundMuted, playTimerChime, setTimerSoundMuted } from '../lib/sound';
+import {
+  TIMER_CHIME_INTERVAL_MS,
+  TIMER_CHIME_REPEAT_COUNT,
+  isTimerSoundMuted,
+  playTimerChime,
+  setTimerSoundMuted,
+  stopTimerChime,
+} from '../lib/sound';
 import { Button, PopoverMenu, ThemeToggle, Tip } from './ui/primitives';
 import { UserAvatar } from './ui/UserAvatar';
 import { cn } from '../lib/cn';
@@ -90,6 +97,7 @@ export function TopBar({
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [timerMuted, setTimerMuted] = useState(() => isTimerSoundMuted());
+  const [blinkEndAt, setBlinkEndAt] = useState<number | null>(null);
   const [hostOfflineSince, setHostOfflineSince] = useState<number | null>(null);
   const [hasConnectedOnce, setHasConnectedOnce] = useState(false);
   const wasOfflineBannerRef = useRef(false);
@@ -145,25 +153,42 @@ export function TopBar({
   const isRunning = Boolean(snapshot.config.timerEndsAt && remainingMs && remainingMs > 0);
   const isExpired = Boolean(snapshot.config.timerEndsAt && remainingMs === 0);
 
-  // Synthesized soft chime when an actively running timer reaches 00:00
+  // Synthesized 3x chime + synced 3x red blink when an actively running timer reaches 00:00
   useEffect(() => {
     const endsAt = snapshot.config.timerEndsAt;
     if (!endsAt) {
       wasRunningEndRef.current = null;
+      setBlinkEndAt(null);
+      stopTimerChime();
       return;
     }
     if (isRunning) {
       wasRunningEndRef.current = endsAt;
+      setBlinkEndAt(null);
+      stopTimerChime();
     } else if (
       isExpired &&
       wasRunningEndRef.current === endsAt &&
       chimedEndRef.current !== endsAt
     ) {
       chimedEndRef.current = endsAt;
-      playTimerChime();
+      setBlinkEndAt(endsAt);
+      playTimerChime(TIMER_CHIME_REPEAT_COUNT);
       toast('Timer finished');
     }
   }, [snapshot.config.timerEndsAt, isRunning, isExpired]);
+
+  // Clear blink state safely (also handles prefers-reduced-motion where animationend won't fire)
+  useEffect(() => {
+    if (blinkEndAt === null) return;
+    const id = window.setTimeout(
+      () => setBlinkEndAt(null),
+      TIMER_CHIME_REPEAT_COUNT * TIMER_CHIME_INTERVAL_MS + 150,
+    );
+    return () => window.clearTimeout(id);
+  }, [blinkEndAt]);
+
+  useEffect(() => () => stopTimerChime(), []);
 
   // Host disconnect recovery: detect if host is absent from connected peers for 20s
   const hostPresent =
@@ -318,11 +343,15 @@ export function TopBar({
 
         {/* Synced Timer Pill */}
         <div
+          onAnimationEnd={(e) => {
+            if (e.animationName === 'timer-expired-blink') setBlinkEndAt(null);
+          }}
           className={cn(
             'flex items-center gap-1 rounded-full border px-3 py-1 transition-colors',
             isExpired
               ? 'border-[var(--danger-border)] bg-[var(--danger-bg)]'
               : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)]',
+            isExpired && blinkEndAt !== null && 'animate-timer-expired-blink',
           )}
         >
           <Timer
