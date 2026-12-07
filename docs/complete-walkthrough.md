@@ -185,6 +185,33 @@ Every binary packet sent across the network is encrypted via `encryptFrame(key, 
 - **Fresh 96-bit IV on every single message** prevents replay/nonce reuse attacks.
 - **GCM Authentication Tag** guarantees both confidentiality *and* tamper-evidence: if anyone (even a compromised relay) flips 1 bit or sends data encrypted with a different key, `crypto.subtle.decrypt()` throws and the client silently drops the frame.
 
+### Why `roomId` & `key` Are Unguessable, Safe & Won't Conflict With Others
+
+1. **OS Hardware Randomness (`crypto.getRandomValues()` vs. `Math.random()`)**:
+   - `Math.random()` uses a predictable pseudo-random formula whose state can sometimes be guessed after observing outputs.
+   - `crypto.getRandomValues()` pulls directly from the OS **Cryptographically Secure Random Number Generator (CSPRNG)** (hardware entropy, timing jitter, etc.) — past IDs reveal **zero** information about future ones.
+
+2. **Why `roomId` (72 bits) Cannot Be Guessed & Won't Collide**:
+   - `9 bytes = 72 bits` → **$2^{72} \approx 4.7\text{ sextillion}$** (`4,722,366,482,869,645,213,696`) possible Room IDs.
+   - **Guessing resistance**: Even if an attacker hammered the relay at **1,000,000 guesses/second** (far beyond rate limits), hitting one active room takes **~75 million years** on average — while a retro lasts ~1 hour.
+   - **No collisions (Birthday Paradox)**: Because there is **no database**, old room IDs vanish once meetings end; collisions only matter among rooms **open at the exact same moment**. A 50% collision probability requires **~68.7 billion simultaneous live rooms** ($\sqrt{2^{72}} = 2^{36}$) — more than 8 rooms per human alive on Earth at the same time. Even with **100,000 teams** running meetings simultaneously, the collision chance is roughly **1 in 1 trillion**:
+     $$\text{Collision chance} \approx \frac{100{,}000^2}{2 \times 2^{72}} \approx 10^{-12}$$
+
+3. **Why `key` (256 bits) Is Mathematically Unbreakable**:
+   - `32 bytes = 256 bits` → **$2^{256} \approx 1.15 \times 10^{77}$** possible AES-256 keys (nearly the $\sim 10^{80}$ atoms in the entire observable universe).
+   - Even checking **1 quintillion ($10^{18}$) keys/second** for the entire **13.8-billion-year age of the universe** searches an unimaginably tiny fraction of the keyspace.
+
+4. **Defense in Depth (Even If a 1-in-a-Trillion `roomId` Collision Ever Happened)**:
+
+```text
+Team A sends frame encrypted with Key_A ──► Relay forwards ──► Team B tries decrypt(Key_B)
+                                                                       │
+                                                              GCM Auth Tag FAILS!
+                                                              Frame silently dropped.
+```
+
+   - Even if two teams somehow generated the exact same `roomId`, they still have independent 256-bit AES-GCM keys. Each team's browser fails GCM tag verification on the other team's frames and drops them silently (`catch { return; }` in `provider.ts`) — **zero data leak and zero board corruption**.
+
 ---
 
 ## 5. Step 2: Identity, Presence & Room-Wide Unique Avatars
@@ -485,3 +512,7 @@ Pure P2P is awesome in theory, but hits **3 real-world enterprise networking wal
 ### 2-Sentence Answer to *"Wait — isn't a Worker still a server?"*
 
 > *"Interlude actually has two transports built in: if you deploy just the static frontend with no relay URL, it runs 100% serverless over browser-to-browser WebRTC P2P. For production we put a tiny 100-line Cloudflare Worker in front as a blind encrypted WebSocket switchboard — it has no database, no app logic, can't read anything, hibernates when idle, and runs on Cloudflare's $0 free tier so teams behind strict office VPNs connect reliably every time."*
+
+### 1-Sentence Answer to *"How are random Room IDs & keys safe from guessing or collisions?"*
+
+> *"We use OS hardware randomness (`crypto.getRandomValues`): `roomId` has 4.7 sextillion combinations (even 100,000 simultaneous teams have a 1-in-a-trillion collision chance), the AES-256 key has nearly as many combinations as atoms in the universe, and even if two rooms ever collided, different AES-GCM keys mean neither team could read or corrupt the other's board."*
