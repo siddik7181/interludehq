@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowRight, Columns3, Lock, Plus, Radar, Trash2 } from 'lucide-react';
+import { MAX_SHORT_TEXT_LENGTH, MAX_TITLE_LENGTH } from '../model/store';
 import { RADAR_TEMPLATES, RETRO_TEMPLATES } from '../model/templates';
 import type { ColumnColor, ColumnDef, RadarAxis, SessionMode } from '../model/types';
 import { Button, Input, SelectMenu, ThemeToggle, type SelectOption } from './ui/primitives';
@@ -167,6 +168,7 @@ export function Landing({ userName, userAvatarSeed, onEditName, onCreateRoom }: 
               <Input
                 type="text"
                 value={title}
+                maxLength={MAX_TITLE_LENGTH}
                 onChange={(e) => setTitle(e.target.value)}
                 required
                 placeholder="e.g. Sprint 42 Retro"
@@ -271,6 +273,7 @@ export function Landing({ userName, userAvatarSeed, onEditName, onCreateRoom }: 
                       <Input
                         type="text"
                         value={col.title}
+                        maxLength={MAX_TITLE_LENGTH}
                         onChange={(e) => {
                           const next = [...columns];
                           next[idx] = { ...next[idx], title: e.target.value };
@@ -282,6 +285,7 @@ export function Landing({ userName, userAvatarSeed, onEditName, onCreateRoom }: 
                       <Input
                         type="text"
                         value={col.prompt}
+                        maxLength={MAX_SHORT_TEXT_LENGTH}
                         onChange={(e) => {
                           const next = [...columns];
                           next[idx] = { ...next[idx], prompt: e.target.value };
@@ -376,6 +380,7 @@ export function Landing({ userName, userAvatarSeed, onEditName, onCreateRoom }: 
                       <Input
                         type="text"
                         value={ax.label}
+                        maxLength={MAX_TITLE_LENGTH}
                         onChange={(e) => {
                           const next = [...axes];
                           next[idx] = { ...next[idx], label: e.target.value };
@@ -387,6 +392,7 @@ export function Landing({ userName, userAvatarSeed, onEditName, onCreateRoom }: 
                       <Input
                         type="text"
                         value={ax.description}
+                        maxLength={MAX_SHORT_TEXT_LENGTH}
                         onChange={(e) => {
                           const next = [...axes];
                           next[idx] = { ...next[idx], description: e.target.value };

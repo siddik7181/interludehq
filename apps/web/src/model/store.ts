@@ -13,6 +13,16 @@ import type {
 } from './types';
 import { getRandomIcebreakerQuestion } from './icebreakers';
 
+export const MAX_CARD_LENGTH = 2000;
+export const MAX_ACTION_LENGTH = 500;
+export const MAX_TITLE_LENGTH = 120;
+export const MAX_SHORT_TEXT_LENGTH = 200;
+export const MAX_TAG_LENGTH = 40;
+
+function clampText(value: string, max: number): string {
+  return value.trim().slice(0, max);
+}
+
 function makeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 9);
   return `${prefix}_${Date.now().toString(36)}_${rand}`;
@@ -47,7 +57,7 @@ export function initRetroDoc(
   doc.transact(() => {
     const meta = doc.getMap<unknown>('meta');
     meta.set('initialized', true);
-    meta.set('title', params.title.trim() || 'Sprint Retrospective');
+    meta.set('title', clampText(params.title, MAX_TITLE_LENGTH) || 'Sprint Retrospective');
     meta.set('mode', 'retro' satisfies SessionMode);
     meta.set('step', 'icebreaker' satisfies RetroStep);
     meta.set('facilitatorId', params.facilitatorId);
@@ -65,8 +75,8 @@ export function initRetroDoc(
     cols.push(
       params.columns.map((c, idx) => ({
         id: `col_${idx}_${Math.random().toString(36).slice(2, 6)}`,
-        title: c.title,
-        prompt: c.prompt,
+        title: clampText(c.title, MAX_TITLE_LENGTH),
+        prompt: clampText(c.prompt, MAX_SHORT_TEXT_LENGTH),
         color: c.color,
       })),
     );
@@ -84,7 +94,7 @@ export function initRadarDoc(
   doc.transact(() => {
     const meta = doc.getMap<unknown>('meta');
     meta.set('initialized', true);
-    meta.set('title', params.title.trim() || 'Team Health Radar');
+    meta.set('title', clampText(params.title, MAX_TITLE_LENGTH) || 'Team Health Radar');
     meta.set('mode', 'radar' satisfies SessionMode);
     meta.set('step', 'comments' satisfies RetroStep);
     meta.set('facilitatorId', params.facilitatorId);
@@ -95,8 +105,8 @@ export function initRadarDoc(
     axes.push(
       params.axes.map((a, idx) => ({
         id: `axis_${idx}_${Math.random().toString(36).slice(2, 6)}`,
-        label: a.label,
-        description: a.description,
+        label: clampText(a.label, MAX_TITLE_LENGTH),
+        description: clampText(a.description, MAX_SHORT_TEXT_LENGTH),
       })),
     );
   });
@@ -172,7 +182,7 @@ function pickNextQuestion(current?: string): string {
 }
 
 export function setIcebreakerQuestion(doc: Y.Doc, question: string): void {
-  const clean = question.trim();
+  const clean = clampText(question, MAX_SHORT_TEXT_LENGTH);
   if (!clean) return;
   const snap = readSnapshot(doc);
   doc.getMap<unknown>('meta').set('icebreaker', {
@@ -321,7 +331,7 @@ export function addCard(
     content: string;
   },
 ): string {
-  const text = params.content.trim();
+  const text = clampText(params.content, MAX_CARD_LENGTH);
   if (!text) return '';
   const id = makeId('card');
   const card: RetroCard = {
@@ -329,7 +339,7 @@ export function addCard(
     columnId: params.columnId,
     groupId: null,
     authorId: params.authorId,
-    authorName: params.authorName,
+    authorName: clampText(params.authorName, MAX_TAG_LENGTH),
     ...(params.authorAvatarSeed ? { authorAvatarSeed: params.authorAvatarSeed } : {}),
     content: text,
     createdAt: Date.now(),
@@ -341,7 +351,7 @@ export function addCard(
 export function updateCard(doc: Y.Doc, cardId: string, content: string): void {
   const cards = doc.getMap<RetroCard>('cards');
   const existing = cards.get(cardId);
-  const text = content.trim();
+  const text = clampText(content, MAX_CARD_LENGTH);
   if (!existing || !text) return;
   cards.set(cardId, { ...existing, content: text });
 }
@@ -479,8 +489,8 @@ export function renameGroup(
   if (!existing) return;
   groups.set(groupId, {
     ...existing,
-    title: patch.title !== undefined ? patch.title : existing.title,
-    topic: patch.topic !== undefined ? patch.topic : existing.topic,
+    title: patch.title !== undefined ? patch.title.slice(0, MAX_TITLE_LENGTH) : existing.title,
+    topic: patch.topic !== undefined ? patch.topic.slice(0, MAX_TAG_LENGTH) : existing.topic,
   });
 }
 
@@ -541,13 +551,13 @@ export function removeVote(doc: Y.Doc, voterId: string, targetId: string): void 
 }
 
 export function addActionItem(doc: Y.Doc, title: string, assigneeName: string): string {
-  const text = title.trim();
+  const text = clampText(title, MAX_ACTION_LENGTH);
   if (!text) return '';
   const id = makeId('act');
   doc.getMap<ActionItem>('actions').set(id, {
     id,
     title: text,
-    assigneeName: assigneeName.trim(),
+    assigneeName: clampText(assigneeName, MAX_TAG_LENGTH),
     done: false,
     createdAt: Date.now(),
   });
@@ -569,7 +579,13 @@ export function updateActionItem(
   const actions = doc.getMap<ActionItem>('actions');
   const existing = actions.get(actionId);
   if (!existing) return;
-  actions.set(actionId, { ...existing, ...patch });
+  actions.set(actionId, {
+    ...existing,
+    ...(patch.title !== undefined ? { title: clampText(patch.title, MAX_ACTION_LENGTH) } : {}),
+    ...(patch.assigneeName !== undefined
+      ? { assigneeName: clampText(patch.assigneeName, MAX_TAG_LENGTH) }
+      : {}),
+  });
 }
 
 export function deleteActionItem(doc: Y.Doc, actionId: string): void {
@@ -611,8 +627,8 @@ export function setRadarAxes(doc: Y.Doc, axes: Omit<RadarAxis, 'id'>[]): void {
     arr.push(
       axes.map((a, idx) => ({
         id: `axis_${idx}_${Math.random().toString(36).slice(2, 6)}`,
-        label: a.label.trim() || `Axis ${idx + 1}`,
-        description: a.description.trim(),
+        label: clampText(a.label, MAX_TITLE_LENGTH) || `Axis ${idx + 1}`,
+        description: clampText(a.description, MAX_SHORT_TEXT_LENGTH),
       })),
     );
   });

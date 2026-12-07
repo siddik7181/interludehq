@@ -10,7 +10,13 @@ import {
   Printer,
   Trash2,
 } from 'lucide-react';
-import { computeRadarSummary, setRadarAxes, setRadarScore } from '../model/store';
+import {
+  MAX_SHORT_TEXT_LENGTH,
+  MAX_TITLE_LENGTH,
+  computeRadarSummary,
+  setRadarAxes,
+  setRadarScore,
+} from '../model/store';
 import { downloadTextFile, exportRadarCsv, exportRadarMarkdown } from '../model/export';
 import type { RoomSnapshot } from '../model/types';
 import { Button, Input, Tip } from './ui/primitives';
@@ -330,6 +336,7 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
               <Input
                 type="text"
                 value={newAxisLabel}
+                maxLength={MAX_TITLE_LENGTH}
                 onChange={(e) => setNewAxisLabel(e.target.value)}
                 placeholder="New dimension…"
                 className="h-8 w-40 text-xs"
@@ -337,6 +344,7 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
               <Input
                 type="text"
                 value={newAxisDesc}
+                maxLength={MAX_SHORT_TEXT_LENGTH}
                 onChange={(e) => setNewAxisDesc(e.target.value)}
                 placeholder="Description (optional)"
                 className="h-8 min-w-0 flex-1 text-xs"

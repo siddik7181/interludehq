@@ -37,6 +37,10 @@ import {
   Ungroup,
 } from 'lucide-react';
 import {
+  MAX_ACTION_LENGTH,
+  MAX_CARD_LENGTH,
+  MAX_TAG_LENGTH,
+  MAX_TITLE_LENGTH,
   addActionItem,
   addCard,
   addCardToGroup,
@@ -211,6 +215,7 @@ function DroppableGroupBox({
         <input
           type="text"
           value={group.title}
+          maxLength={MAX_TITLE_LENGTH}
           onChange={(e) => renameGroup(doc, group.id, { title: e.target.value })}
           placeholder="Group theme"
           className="min-w-0 flex-1 rounded-lg border border-transparent bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-semibold text-[var(--fg-primary)] focus:border-[var(--border-strong)] focus:outline-none"
@@ -218,6 +223,7 @@ function DroppableGroupBox({
         <input
           type="text"
           value={group.topic}
+          maxLength={MAX_TAG_LENGTH}
           onChange={(e) => renameGroup(doc, group.id, { topic: e.target.value })}
           placeholder="#topic"
           className="w-24 rounded-lg border border-transparent bg-[var(--bg-elevated)] px-2 py-1 text-xs font-medium text-[var(--fg-secondary)] focus:border-[var(--border-strong)] focus:outline-none"
@@ -605,6 +611,7 @@ export function RetroBoard({
             <Input
               type="text"
               value={actionTitle}
+              maxLength={MAX_ACTION_LENGTH}
               onChange={(e) => setActionTitle(e.target.value)}
               placeholder="What will we change next sprint?"
             />
@@ -613,6 +620,7 @@ export function RetroBoard({
                 type="text"
                 list="retro-participants"
                 value={actionAssignee}
+                maxLength={MAX_TAG_LENGTH}
                 onChange={(e) => setActionAssignee(e.target.value)}
                 placeholder="Owner (optional)"
                 className="h-8 min-w-0 flex-1 text-xs"
@@ -1017,6 +1025,7 @@ export function RetroBoard({
                     <input
                       type="text"
                       value={draftText}
+                      maxLength={MAX_CARD_LENGTH}
                       onChange={(e) =>
                         setDrafts((prev) => ({ ...prev, [col.id]: e.target.value }))
                       }
@@ -1161,6 +1170,7 @@ export function RetroBoard({
                         <div className="space-y-2">
                           <textarea
                             value={editingText}
+                            maxLength={MAX_CARD_LENGTH}
                             onChange={(e) => setEditingText(e.target.value)}
                             rows={2}
                             className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-2 text-[13px] text-[var(--fg-primary)] focus:outline-none"

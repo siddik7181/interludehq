@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import {
+  MAX_ACTION_LENGTH,
+  MAX_CARD_LENGTH,
+  MAX_TAG_LENGTH,
+  MAX_TITLE_LENGTH,
   addActionItem,
   addCard,
   castVote,
@@ -23,6 +27,7 @@ import {
   setRotiScore,
   syncUserAvatarInDoc,
   ungroupCard,
+  updateCard,
 } from './store';
 import { getAllIcebreakerQuestions, ICEBREAKER_QUESTION_COUNT } from './icebreakers';
 import { exportRadarCsv, exportRetroCsv, exportRetroMarkdown } from './export';
@@ -340,5 +345,41 @@ describe('Retro Yjs model & exports', () => {
     expect(snap.cards.find((c) => c.authorId === 'u1')?.authorAvatarSeed).toBe('seed_new');
     expect(snap.cards.find((c) => c.authorId === 'u2')?.authorAvatarSeed).toBe('seed_bob');
     expect(snap.icebreaker.speakerAvatarSeed).toBe('seed_new');
+  });
+
+  it('clamps oversized text fields to keep sync frames bounded', () => {
+    const doc = new Y.Doc();
+    initRetroDoc(doc, {
+      title: 'T'.repeat(500),
+      columns: RETRO_TEMPLATES[0].columns,
+      facilitatorId: 'u1',
+    });
+
+    const colId = readSnapshot(doc).columns[0].id;
+    const cardId = addCard(doc, {
+      columnId: colId,
+      authorId: 'u1',
+      authorName: 'A'.repeat(100),
+      content: 'x'.repeat(5000),
+    });
+    updateCard(doc, cardId, 'y'.repeat(5000));
+    const card2 = addCard(doc, {
+      columnId: colId,
+      authorId: 'u2',
+      authorName: 'Bob',
+      content: 'second',
+    });
+    const groupId = mergeCardsIntoGroup(doc, cardId, card2)!;
+    renameGroup(doc, groupId, { title: 'G'.repeat(300), topic: 't'.repeat(100) });
+    addActionItem(doc, 'a'.repeat(1000), 'o'.repeat(100));
+
+    const snap = readSnapshot(doc);
+    expect(snap.title).toHaveLength(MAX_TITLE_LENGTH);
+    expect(snap.cards.find((c) => c.id === cardId)?.content).toHaveLength(MAX_CARD_LENGTH);
+    expect(snap.cards.find((c) => c.id === cardId)?.authorName).toHaveLength(MAX_TAG_LENGTH);
+    expect(snap.groups[0].title).toHaveLength(MAX_TITLE_LENGTH);
+    expect(snap.groups[0].topic).toHaveLength(MAX_TAG_LENGTH);
+    expect(snap.actions[0].title).toHaveLength(MAX_ACTION_LENGTH);
+    expect(snap.actions[0].assigneeName).toHaveLength(MAX_TAG_LENGTH);
   });
 });
