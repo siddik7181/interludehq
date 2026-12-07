@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { EncryptedYjsProvider, type ConnectionStatus } from './provider';
-import { readSnapshot, syncUserAvatarInDoc } from '../model/store';
-import type { Participant, RoomSnapshot } from '../model/types';
+import { createRoomUndoManager, readSnapshot, syncUserAvatarInDoc } from '../model/store';
+import type { Participant, RetroStep, RoomSnapshot } from '../model/types';
 import {
   collectTakenAvatarSignatures,
   dedupeParticipantAvatars,
@@ -87,7 +87,12 @@ export function useRoom(
   const [snapshot, setSnapshot] = useState<RoomSnapshot>(() => readSnapshot(doc));
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
+  const [localReadyStep, setLocalReadyStep] = useState<RetroStep | null>(null);
+  const [localHandRaisedAt, setLocalHandRaisedAt] = useState<number | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
   const providerRef = useRef<EncryptedYjsProvider | null>(null);
+  const undoManagerRef = useRef<Y.UndoManager | null>(null);
   const onDocReadyRef = useRef(onDocReady);
   onDocReadyRef.current = onDocReady;
   const onAvatarResolvedRef = useRef(onAvatarResolved);
@@ -99,6 +104,11 @@ export function useRoom(
   });
 
   useEffect(() => {
+    setLocalReadyStep(null);
+    setLocalHandRaisedAt(null);
+  }, [roomId]);
+
+  useEffect(() => {
     const provider = new EncryptedYjsProvider({
       roomId,
       keyString,
@@ -106,6 +116,17 @@ export function useRoom(
       onStatus: setStatus,
     });
     providerRef.current = provider;
+
+    const undoManager = createRoomUndoManager(doc);
+    undoManagerRef.current = undoManager;
+    const syncUndoState = () => {
+      setCanUndo(undoManager.undoStack.length > 0);
+      setCanRedo(undoManager.redoStack.length > 0);
+    };
+    undoManager.on('stack-item-added', syncUndoState);
+    undoManager.on('stack-item-popped', syncUndoState);
+    undoManager.on('stack-cleared', syncUndoState);
+    syncUndoState();
 
     onDocReadyRef.current?.(doc);
     setSnapshot(readSnapshot(doc));
@@ -127,6 +148,10 @@ export function useRoom(
             }
           | undefined;
         if (u?.id && u?.name) {
+          const readyStep =
+            typeof state?.readyStep === 'string' ? (state.readyStep as RetroStep) : null;
+          const handRaisedAt =
+            typeof state?.handRaisedAt === 'number' ? state.handRaisedAt : null;
           list.push({
             clientId,
             id: u.id,
@@ -135,6 +160,8 @@ export function useRoom(
             avatarSeed: u.avatarSeed,
             avatarClaimedAt:
               typeof u.avatarClaimedAt === 'number' ? u.avatarClaimedAt : undefined,
+            readyStep,
+            handRaisedAt,
           });
         }
       });
@@ -148,6 +175,11 @@ export function useRoom(
     return () => {
       doc.off('update', handleDocUpdate);
       provider.awareness.off('change', syncParticipants);
+      undoManager.off('stack-item-added', syncUndoState);
+      undoManager.off('stack-item-popped', syncUndoState);
+      undoManager.off('stack-cleared', syncUndoState);
+      undoManager.destroy();
+      undoManagerRef.current = null;
       provider.destroy();
       providerRef.current = null;
     };
@@ -175,6 +207,36 @@ export function useRoom(
       avatarClaimedAt: avatarClaimRef.current.claimedAt,
     });
   }, [user.id, user.name, user.color, user.avatarSeed, roomId]);
+
+  // Reset local ready state automatically when the step changes
+  useEffect(() => {
+    if (localReadyStep && localReadyStep !== snapshot.step) {
+      setLocalReadyStep(null);
+    }
+  }, [localReadyStep, snapshot.step]);
+
+  // Auto-lower local hand when the host clears the speaking queue
+  useEffect(() => {
+    if (
+      localHandRaisedAt !== null &&
+      snapshot.config.handsClearedAt > 0 &&
+      localHandRaisedAt <= snapshot.config.handsClearedAt
+    ) {
+      setLocalHandRaisedAt(null);
+    }
+  }, [localHandRaisedAt, snapshot.config.handsClearedAt]);
+
+  useEffect(() => {
+    const provider = providerRef.current;
+    if (!provider) return;
+    provider.awareness.setLocalStateField('readyStep', localReadyStep);
+  }, [localReadyStep, roomId]);
+
+  useEffect(() => {
+    const provider = providerRef.current;
+    if (!provider) return;
+    provider.awareness.setLocalStateField('handRaisedAt', localHandRaisedAt);
+  }, [localHandRaisedAt, roomId]);
 
   const historicalAvatars = useMemo<HistoricalAvatar[]>(() => {
     const list: HistoricalAvatar[] = snapshot.cards.map((card) => ({
@@ -244,12 +306,48 @@ export function useRoom(
     providerRef.current?.clearLocalSnapshot();
   };
 
+  const isReady = localReadyStep === snapshot.step;
+  const toggleReady = useCallback(() => {
+    setLocalReadyStep((prev) => (prev === snapshot.step ? null : snapshot.step));
+  }, [snapshot.step]);
+
+  const isHandRaised =
+    localHandRaisedAt !== null && localHandRaisedAt > snapshot.config.handsClearedAt;
+  const toggleHand = useCallback(() => {
+    setLocalHandRaisedAt((prev) => {
+      if (prev !== null && prev > snapshot.config.handsClearedAt) return null;
+      return Math.max(Date.now(), snapshot.config.handsClearedAt + 1);
+    });
+  }, [snapshot.config.handsClearedAt]);
+
+  const undo = useCallback(() => {
+    const um = undoManagerRef.current;
+    if (!um || um.undoStack.length === 0) return false;
+    um.undo();
+    return true;
+  }, []);
+
+  const redo = useCallback(() => {
+    const um = undoManagerRef.current;
+    if (!um || um.redoStack.length === 0) return false;
+    um.redo();
+    return true;
+  }, []);
+
   return {
     doc,
     snapshot,
     participants: uniqueParticipants,
     status,
     takenAvatarSignatures,
+    isReady,
+    toggleReady,
+    isHandRaised,
+    toggleHand,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
     leaveRoom,
   };
 }

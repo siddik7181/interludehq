@@ -1,22 +1,30 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import {
   Check,
   Crown,
+  Hand,
   Link2,
   LogOut,
   Pause,
   Pencil,
   Play,
   Plus,
+  Redo2,
   RotateCcw,
   Timer,
+  Undo2,
   Users,
+  Volume2,
+  VolumeX,
+  X,
 } from 'lucide-react';
 import {
   addTimerMinute,
+  claimFacilitator,
+  clearRaisedHands,
   pauseTimer,
   resetTimer,
   resumeTimer,
@@ -26,9 +34,12 @@ import {
 } from '../model/store';
 import { RETRO_STEPS, type Participant, type RetroStep, type RoomSnapshot } from '../model/types';
 import type { ConnectionStatus } from '../sync/provider';
+import { isTimerSoundMuted, playTimerChime, setTimerSoundMuted } from '../lib/sound';
 import { Button, PopoverMenu, ThemeToggle, Tip } from './ui/primitives';
 import { UserAvatar } from './ui/UserAvatar';
 import { cn } from '../lib/cn';
+
+const HOST_RECOVERY_GRACE_MS = 20_000;
 
 interface TopBarProps {
   doc: Y.Doc;
@@ -36,6 +47,12 @@ interface TopBarProps {
   participants: Participant[];
   currentUserId: string;
   status: ConnectionStatus;
+  isHandRaised: boolean;
+  onToggleHand: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   onEditProfile: () => void;
   onLeave: () => void;
 }
@@ -53,11 +70,22 @@ export function TopBar({
   participants,
   currentUserId,
   status,
+  isHandRaised,
+  onToggleHand,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   onEditProfile,
   onLeave,
 }: TopBarProps) {
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [timerMuted, setTimerMuted] = useState(() => isTimerSoundMuted());
+  const [hostOfflineSince, setHostOfflineSince] = useState<number | null>(null);
+  const wasRunningEndRef = useRef<number | null>(null);
+  const chimedEndRef = useRef<number | null>(null);
+
   const isFacilitator =
     Boolean(snapshot.facilitatorId) && snapshot.facilitatorId === currentUserId;
 
@@ -73,6 +101,112 @@ export function TopBar({
 
   const isRunning = Boolean(snapshot.config.timerEndsAt && remainingMs && remainingMs > 0);
   const isExpired = Boolean(snapshot.config.timerEndsAt && remainingMs === 0);
+
+  // Synthesized soft chime when an actively running timer reaches 00:00
+  useEffect(() => {
+    const endsAt = snapshot.config.timerEndsAt;
+    if (!endsAt) {
+      wasRunningEndRef.current = null;
+      return;
+    }
+    if (isRunning) {
+      wasRunningEndRef.current = endsAt;
+    } else if (
+      isExpired &&
+      wasRunningEndRef.current === endsAt &&
+      chimedEndRef.current !== endsAt
+    ) {
+      chimedEndRef.current = endsAt;
+      playTimerChime();
+      toast('Timer finished');
+    }
+  }, [snapshot.config.timerEndsAt, isRunning, isExpired]);
+
+  // Host disconnect recovery: detect if host is absent from connected peers for 20s
+  const hostPresent =
+    !snapshot.facilitatorId || participants.some((p) => p.id === snapshot.facilitatorId);
+  const shouldTrackHostOffline =
+    snapshot.initialized &&
+    status === 'connected' &&
+    Boolean(snapshot.facilitatorId) &&
+    !isFacilitator &&
+    !hostPresent;
+
+  useEffect(() => {
+    if (!shouldTrackHostOffline) {
+      setHostOfflineSince(null);
+      return;
+    }
+    setHostOfflineSince((prev) => prev ?? Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [shouldTrackHostOffline]);
+
+  const hostOfflineElapsedMs = hostOfflineSince ? Math.max(0, now - hostOfflineSince) : 0;
+  const canClaimHost =
+    shouldTrackHostOffline &&
+    hostOfflineSince !== null &&
+    hostOfflineElapsedMs >= HOST_RECOVERY_GRACE_MS;
+  const claimCountdownSec =
+    shouldTrackHostOffline && hostOfflineSince !== null && !canClaimHost
+      ? Math.ceil((HOST_RECOVERY_GRACE_MS - hostOfflineElapsedMs) / 1000)
+      : 0;
+
+  // Speaking queue (sorted by oldest raised hand first, deduped by user id)
+  const speakingQueue = useMemo(() => {
+    const byUser = new Map<string, Participant>();
+    for (const p of participants) {
+      if (
+        typeof p.handRaisedAt === 'number' &&
+        p.handRaisedAt > snapshot.config.handsClearedAt
+      ) {
+        const existing = byUser.get(p.id);
+        if (!existing || (existing.handRaisedAt ?? Infinity) > p.handRaisedAt) {
+          byUser.set(p.id, p);
+        }
+      }
+    }
+    return Array.from(byUser.values()).sort((a, b) => {
+      const diff = (a.handRaisedAt ?? 0) - (b.handRaisedAt ?? 0);
+      return diff !== 0 ? diff : a.clientId - b.clientId;
+    });
+  }, [participants, snapshot.config.handsClearedAt]);
+
+  const handRankByUserId = useMemo(() => {
+    const map = new Map<string, number>();
+    speakingQueue.forEach((p, idx) => map.set(p.id, idx + 1));
+    return map;
+  }, [speakingQueue]);
+
+  const myHandRank = handRankByUserId.get(currentUserId) ?? null;
+
+  // Ready checkmarks apply on Comments and Vote steps
+  const showReadyBadges =
+    snapshot.mode === 'retro' && (snapshot.step === 'comments' || snapshot.step === 'vote');
+  const readyUserIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!showReadyBadges) return set;
+    for (const p of participants) {
+      if (p.readyStep === snapshot.step) set.add(p.id);
+    }
+    return set;
+  }, [participants, showReadyBadges, snapshot.step]);
+
+  const handleToggleMute = () => {
+    const next = !timerMuted;
+    setTimerMuted(next);
+    setTimerSoundMuted(next);
+    toast(next ? 'Timer chime muted' : 'Timer chime enabled');
+  };
+
+  const handleClaimHost = () => {
+    const activeIds = participants.map((p) => p.id);
+    if (claimFacilitator(doc, currentUserId, activeIds)) {
+      toast.success('You are now the host');
+    } else {
+      toast.error('Host is back online');
+    }
+  };
 
   const handleCopyLink = async () => {
     try {
@@ -105,6 +239,23 @@ export function TopBar({
           <h1 className="truncate text-[14px] font-semibold tracking-[-0.015em] text-[var(--fg-primary)]">
             {snapshot.title}
           </h1>
+          {canClaimHost && (
+            <Tip label="Original host disconnected — take over facilitation">
+              <button
+                type="button"
+                onClick={handleClaimHost}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--tag-amber-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--tag-amber-fg)] transition hover:opacity-85"
+              >
+                <Crown className="h-3 w-3" />
+                Claim host
+              </button>
+            </Tip>
+          )}
+          {!canClaimHost && claimCountdownSec > 0 && hostOfflineElapsedMs >= 3000 && (
+            <span className="hidden shrink-0 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] tabular-nums text-[var(--fg-muted)] md:inline-flex">
+              Host offline ({claimCountdownSec}s)
+            </span>
+          )}
         </div>
 
         {/* Synced Timer Pill */}
@@ -130,6 +281,20 @@ export function TopBar({
           >
             {remainingMs !== null ? formatMs(remainingMs) : '05:00'}
           </span>
+          <Tip label={timerMuted ? 'Unmute timer chime' : 'Mute timer chime'}>
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--fg-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--fg-primary)]"
+              aria-label={timerMuted ? 'Unmute timer chime' : 'Mute timer chime'}
+            >
+              {timerMuted ? (
+                <VolumeX className="h-3 w-3" />
+              ) : (
+                <Volume2 className="h-3 w-3" />
+              )}
+            </button>
+          </Tip>
           {isFacilitator && (
             <div className="ml-0.5 flex items-center gap-0.5 border-l border-[var(--border-hairline)] pl-1">
               <Tip label={isRunning ? 'Pause timer' : 'Start 5m timer'}>
@@ -171,22 +336,88 @@ export function TopBar({
 
         {/* Presence Popover & Actions */}
         <div className="flex items-center justify-end gap-1.5">
+          {/* Undo / Redo */}
+          {snapshot.initialized && (
+            <div className="hidden items-center gap-0.5 sm:flex">
+              <Tip label="Undo (⌘Z / Ctrl+Z)">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!canUndo}
+                  onClick={onUndo}
+                  className="w-7 px-0"
+                  aria-label="Undo"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                </Button>
+              </Tip>
+              <Tip label="Redo (⇧⌘Z / Ctrl+Y)">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!canRedo}
+                  onClick={onRedo}
+                  className="w-7 px-0"
+                  aria-label="Redo"
+                >
+                  <Redo2 className="h-3.5 w-3.5" />
+                </Button>
+              </Tip>
+            </div>
+          )}
+
+          {/* Raise Hand Toggle */}
+          {snapshot.initialized && (
+            <Tip label={isHandRaised ? 'Lower hand' : 'Raise hand to speak'}>
+              <button
+                type="button"
+                onClick={onToggleHand}
+                className={cn(
+                  'inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium transition',
+                  isHandRaised
+                    ? 'bg-[var(--tag-amber-bg)] text-[var(--tag-amber-fg)]'
+                    : 'text-[var(--fg-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--fg-primary)]',
+                )}
+              >
+                <Hand className="h-3.5 w-3.5" />
+                {myHandRank !== null && (
+                  <span className="tabular-nums font-semibold">#{myHandRank}</span>
+                )}
+              </button>
+            </Tip>
+          )}
+
           <PopoverMenu
             trigger={
               <button
                 type="button"
                 className="flex items-center gap-1.5 rounded-lg px-2 py-1 transition hover:bg-[var(--bg-hover)]"
               >
-                <div className="flex -space-x-2">
-                  {participants.slice(0, 4).map((p) => (
-                    <UserAvatar
-                      key={p.clientId}
-                      name={p.name}
-                      seed={p.avatarSeed}
-                      size={26}
-                      className="ring-2 ring-[var(--bg-canvas)]"
-                    />
-                  ))}
+                <div className="flex -space-x-1.5">
+                  {participants.slice(0, 4).map((p) => {
+                    const isUserReady = readyUserIds.has(p.id);
+                    const rank = handRankByUserId.get(p.id);
+                    return (
+                      <span key={p.clientId} className="relative inline-flex">
+                        <UserAvatar
+                          name={p.name}
+                          seed={p.avatarSeed}
+                          size={26}
+                          className="ring-2 ring-[var(--bg-canvas)]"
+                        />
+                        {rank !== undefined && (
+                          <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#C4821D] px-0.5 text-[9px] font-bold leading-none text-white ring-1 ring-[var(--bg-canvas)]">
+                            {rank}
+                          </span>
+                        )}
+                        {isUserReady && (
+                          <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#2E8B57] text-white ring-1 ring-[var(--bg-canvas)]">
+                            <Check className="h-2 w-2 stroke-[3]" />
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })}
                 </div>
                 <span className="text-xs font-medium tabular-nums text-[var(--fg-secondary)]">
                   {participants.length}
@@ -202,13 +433,22 @@ export function TopBar({
               {participants.map((p) => {
                 const isFac = p.id === snapshot.facilitatorId;
                 const isMe = p.id === currentUserId;
+                const isUserReady = readyUserIds.has(p.id);
+                const rank = handRankByUserId.get(p.id);
                 return (
                   <div
                     key={p.clientId}
                     className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
                   >
                     <div className="flex items-center gap-2">
-                      <UserAvatar name={p.name} seed={p.avatarSeed} size={26} />
+                      <span className="relative inline-flex shrink-0">
+                        <UserAvatar name={p.name} seed={p.avatarSeed} size={26} />
+                        {isUserReady && (
+                          <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#2E8B57] text-white ring-1 ring-[var(--bg-elevated)]">
+                            <Check className="h-2 w-2 stroke-[3]" />
+                          </span>
+                        )}
+                      </span>
                       <span className="font-medium text-[var(--fg-primary)]">
                         {p.name}
                         {isMe && (
@@ -217,6 +457,11 @@ export function TopBar({
                       </span>
                     </div>
                     <div className="flex items-center gap-1">
+                      {rank !== undefined && (
+                        <span className="inline-flex items-center gap-0.5 rounded-md bg-[var(--tag-amber-bg)] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--tag-amber-fg)]">
+                          ✋ #{rank}
+                        </span>
+                      )}
                       {isMe && (
                         <button
                           type="button"
@@ -252,6 +497,18 @@ export function TopBar({
                 );
               })}
             </div>
+            {canClaimHost && (
+              <div className="mt-1.5 border-t border-[var(--border-hairline)] pt-1.5">
+                <button
+                  type="button"
+                  onClick={handleClaimHost}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--tag-amber-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--tag-amber-fg)] transition hover:opacity-85"
+                >
+                  <Crown className="h-3.5 w-3.5" />
+                  Host offline — Claim host
+                </button>
+              </div>
+            )}
           </PopoverMenu>
 
           <Button variant="secondary" size="sm" onClick={handleCopyLink}>
@@ -321,6 +578,56 @@ export function TopBar({
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Live Speaking Queue Strip (only visible when at least one hand is raised) */}
+      {speakingQueue.length > 0 && (
+        <div className="border-t border-[var(--border-hairline)] bg-[var(--tag-amber-bg)]/55">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-1.5 sm:px-6">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="inline-flex items-center gap-1 font-medium text-[var(--tag-amber-fg)]">
+                <Hand className="h-3.5 w-3.5" />
+                Speaking queue
+              </span>
+              {speakingQueue.map((p, idx) => (
+                <span
+                  key={p.id}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] py-0.5 pl-1 pr-2 text-xs text-[var(--fg-primary)]"
+                >
+                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--tag-amber-bg)] text-[10px] font-semibold tabular-nums text-[var(--tag-amber-fg)]">
+                    #{idx + 1}
+                  </span>
+                  <UserAvatar name={p.name} seed={p.avatarSeed} size={16} />
+                  <span className="font-medium">{p.name}</span>
+                </span>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {isHandRaised && (
+                <button
+                  type="button"
+                  onClick={onToggleHand}
+                  className="rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--fg-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--fg-primary)]"
+                >
+                  Lower hand
+                </button>
+              )}
+              {isFacilitator && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearRaisedHands(doc);
+                    toast('Speaking queue cleared');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--fg-secondary)] transition hover:text-[var(--fg-primary)]"
+                >
+                  <X className="h-3 w-3" />
+                  Clear queue
+                </button>
+              )}
             </div>
           </div>
         </div>

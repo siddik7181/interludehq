@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type * as Y from 'yjs';
-import { Toaster } from 'sonner';
+import { Toaster, toast } from 'sonner';
 import { Shuffle } from 'lucide-react';
 import { generateRoomId, generateRoomKey } from './sync/crypto';
 import {
@@ -172,13 +172,67 @@ function RoomView({
     [user.id, onClearPendingInit],
   );
 
-  const { doc, snapshot, participants, status, takenAvatarSignatures, leaveRoom } = useRoom(
+  const {
+    doc,
+    snapshot,
+    participants,
+    status,
+    takenAvatarSignatures,
+    isReady,
+    toggleReady,
+    isHandRaised,
+    toggleHand,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    leaveRoom,
+  } = useRoom(
     route.roomId,
     route.keyString,
     user,
     handleDocReady,
     onAvatarResolved,
   );
+
+  const handleUndo = useCallback(() => {
+    if (undo()) toast('Undone');
+  }, [undo]);
+
+  const handleRedo = useCallback(() => {
+    if (redo()) toast('Redone');
+  }, [redo]);
+
+  // Global Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z (or Ctrl+Y) outside text inputs
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        if (undo()) {
+          e.preventDefault();
+          toast('Undone');
+        }
+      } else if ((key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey)) {
+        if (redo()) {
+          e.preventDefault();
+          toast('Redone');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undo, redo]);
 
   useEffect(() => {
     onTakenAvatarsChange(takenAvatarSignatures);
@@ -196,6 +250,11 @@ function RoomView({
     onLeave();
   };
 
+  const resolvedAvatarSeed =
+    participants.find((p) => p.clientId === doc.clientID)?.avatarSeed ||
+    user.avatarSeed ||
+    user.name;
+
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--fg-primary)] transition-colors duration-200">
       <TopBar
@@ -204,6 +263,12 @@ function RoomView({
         participants={participants}
         currentUserId={user.id}
         status={status}
+        isHandRaised={isHandRaised}
+        onToggleHand={toggleHand}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
         onEditProfile={onEditProfile}
         onLeave={handleLeave}
       />
@@ -220,7 +285,14 @@ function RoomView({
           </p>
         </div>
       ) : snapshot.mode === 'radar' ? (
-        <RadarBoard doc={doc} snapshot={snapshot} currentUserId={user.id} />
+        <RadarBoard
+          doc={doc}
+          snapshot={snapshot}
+          participants={participants}
+          currentUserId={user.id}
+          currentUserName={user.name || 'Guest'}
+          currentUserAvatarSeed={resolvedAvatarSeed}
+        />
       ) : (
         <RetroBoard
           doc={doc}
@@ -228,11 +300,9 @@ function RoomView({
           participants={participants}
           currentUserId={user.id}
           currentUserName={user.name || 'Guest'}
-          currentUserAvatarSeed={
-            participants.find((p) => p.clientId === doc.clientID)?.avatarSeed ||
-            user.avatarSeed ||
-            user.name
-          }
+          currentUserAvatarSeed={resolvedAvatarSeed}
+          isReady={isReady}
+          onToggleReady={toggleReady}
         />
       )}
     </div>

@@ -8,8 +8,12 @@ import {
   addActionItem,
   addCard,
   castVote,
+  claimFacilitator,
+  clearRaisedHands,
   computeRadarSummary,
   computeRotiSummary,
+  createRoomUndoManager,
+  deleteCard,
   getSortedDiscussionItems,
   initRadarDoc,
   initRetroDoc,
@@ -21,16 +25,27 @@ import {
   removeVote,
   renameGroup,
   resetIcebreakerRound,
+  setCheckInMood,
   setFacilitator,
   setIcebreakerQuestion,
+  setRadarNote,
   setRadarScore,
   setRotiScore,
   syncUserAvatarInDoc,
+  toggleActionItem,
+  toggleCardReaction,
   ungroupCard,
+  updateActionItem,
   updateCard,
 } from './store';
 import { getAllIcebreakerQuestions, ICEBREAKER_QUESTION_COUNT } from './icebreakers';
-import { exportRadarCsv, exportRetroCsv, exportRetroMarkdown } from './export';
+import {
+  exportRadarCsv,
+  exportRadarMarkdown,
+  exportRetroCsv,
+  exportRetroMarkdown,
+  formatActionsChecklist,
+} from './export';
 import { RADAR_TEMPLATES, RETRO_TEMPLATES } from './templates';
 import {
   buildAvatarDataUri,
@@ -381,5 +396,177 @@ describe('Retro Yjs model & exports', () => {
     expect(snap.groups[0].topic).toHaveLength(MAX_TAG_LENGTH);
     expect(snap.actions[0].title).toHaveLength(MAX_ACTION_LENGTH);
     expect(snap.actions[0].assigneeName).toHaveLength(MAX_TAG_LENGTH);
+  });
+
+  it('recovers facilitator only when current host is offline and clears raised hands timestamp', () => {
+    const doc = new Y.Doc();
+    initRetroDoc(doc, {
+      title: 'Host Recovery',
+      columns: RETRO_TEMPLATES[0].columns,
+      facilitatorId: 'u1',
+    });
+
+    // Host u1 is still online -> cannot claim
+    expect(claimFacilitator(doc, 'u2', ['u1', 'u2'])).toBe(false);
+    expect(readSnapshot(doc).facilitatorId).toBe('u1');
+
+    // Host u1 went offline -> u2 can claim
+    expect(claimFacilitator(doc, 'u2', ['u2', 'u3'])).toBe(true);
+    expect(readSnapshot(doc).facilitatorId).toBe('u2');
+
+    const beforeClear = Date.now();
+    clearRaisedHands(doc);
+    expect(readSnapshot(doc).config.handsClearedAt).toBeGreaterThanOrEqual(beforeClear);
+  });
+
+  it('supports card emoji reactions, weather moods, action context/dates, and checklist copy formats', () => {
+    const doc = new Y.Doc();
+    initRetroDoc(doc, {
+      title: 'Team Sync',
+      columns: RETRO_TEMPLATES[0].columns,
+      facilitatorId: 'u1',
+    });
+
+    const colId = readSnapshot(doc).columns[0].id;
+    const cardId = addCard(doc, {
+      columnId: colId,
+      authorId: 'u1',
+      authorName: 'Alice',
+      content: 'Deploy pipeline stalled twice',
+    });
+
+    // Emoji reactions toggle on/off per user
+    toggleCardReaction(doc, cardId, '🔥', 'u1');
+    toggleCardReaction(doc, cardId, '🔥', 'u2');
+    expect(readSnapshot(doc).reactions[cardId]?.['🔥']).toEqual(['u1', 'u2']);
+
+    toggleCardReaction(doc, cardId, '🔥', 'u1');
+    expect(readSnapshot(doc).reactions[cardId]?.['🔥']).toEqual(['u2']);
+
+    // Check-in weather moods
+    setCheckInMood(doc, 'u1', 'sunny');
+    setCheckInMood(doc, 'u2', 'rainy');
+    expect(readSnapshot(doc).moods).toEqual({ u1: 'sunny', u2: 'rainy' });
+    setCheckInMood(doc, 'u2', null);
+    expect(readSnapshot(doc).moods).toEqual({ u1: 'sunny' });
+
+    // Action items with due date + linked context
+    const actionId = addActionItem(doc, 'Cache Docker layers in CI', 'Bob', {
+      dueDate: '2026-06-15',
+      sourceId: cardId,
+      sourceLabel: 'Deploy pipeline stalled twice',
+    });
+    toggleActionItem(doc, actionId);
+    updateActionItem(doc, actionId, { assigneeName: 'Bob' });
+
+    const snap = readSnapshot(doc);
+    const mdChecklist = formatActionsChecklist(snap.actions, 'markdown');
+    expect(mdChecklist).toContain(
+      '- [x] Cache Docker layers in CI (@Bob) [Due: 2026-06-15] — _Re: Deploy pipeline stalled twice_',
+    );
+
+    const jiraChecklist = formatActionsChecklist(snap.actions, 'jira');
+    expect(jiraChecklist).toContain(
+      '* (/) Cache Docker layers in CI (@Bob) [Due: 2026-06-15] — _From: Deploy pipeline stalled twice_',
+    );
+
+    const mdReport = exportRetroMarkdown(snap);
+    expect(mdReport).toContain('**Check-in Weather:** ☀️ 1');
+    expect(mdReport).toContain('🔥 1');
+  });
+
+  it('stores per-axis Radar notes, syncs author avatar, and includes notes in exports', () => {
+    const doc = new Y.Doc();
+    initRadarDoc(doc, {
+      title: 'Platform Health',
+      axes: RADAR_TEMPLATES[0].axes,
+      facilitatorId: 'u1',
+    });
+
+    const axisId = readSnapshot(doc).radarAxes[0].id;
+    setRadarScore(doc, 'u1', axisId, 2);
+    setRadarNote(doc, {
+      axisId,
+      authorId: 'u1',
+      authorName: 'Alice',
+      authorAvatarSeed: 'seed_1',
+      text: 'Flaky integration suite slowed merges',
+    });
+
+    syncUserAvatarInDoc(doc, 'u1', 'seed_2');
+    const snap = readSnapshot(doc);
+    expect(snap.radarNotes[axisId]).toHaveLength(1);
+    expect(snap.radarNotes[axisId][0].authorAvatarSeed).toBe('seed_2');
+    expect(exportRadarMarkdown(snap)).toContain('Flaky integration suite slowed merges');
+    expect(exportRadarCsv(snap)).toContain('Flaky integration suite slowed merges');
+
+    // Empty text clears the user's note
+    setRadarNote(doc, {
+      axisId,
+      authorId: 'u1',
+      authorName: 'Alice',
+      text: '   ',
+    });
+    expect(readSnapshot(doc).radarNotes[axisId]).toBeUndefined();
+  });
+
+  it('undoes and redoes local card deletes and bad merges without undoing remote edits', () => {
+    const doc = new Y.Doc();
+    initRetroDoc(doc, {
+      title: 'Undo Test',
+      columns: RETRO_TEMPLATES[0].columns,
+      facilitatorId: 'u1',
+    });
+
+    const undoManager = createRoomUndoManager(doc);
+    const colId = readSnapshot(doc).columns[0].id;
+
+    const c1 = addCard(doc, { columnId: colId, authorId: 'u1', authorName: 'Alice', content: 'Card 1' });
+    undoManager.stopCapturing();
+    const c2 = addCard(doc, { columnId: colId, authorId: 'u1', authorName: 'Alice', content: 'Card 2' });
+    undoManager.stopCapturing();
+
+    // Bad merge -> undo should dissolve group cleanly
+    const groupId = mergeCardsIntoGroup(doc, c1, c2)!;
+    expect(groupId).toBeTruthy();
+    expect(readSnapshot(doc).groups).toHaveLength(1);
+    undoManager.stopCapturing();
+
+    undoManager.undo();
+    expect(readSnapshot(doc).groups).toHaveLength(0);
+    expect(readSnapshot(doc).cards.every((c) => c.groupId === null)).toBe(true);
+
+    // Delete card with reaction -> undo restores both card and its reaction
+    toggleCardReaction(doc, c1, '❤️', 'u2');
+    undoManager.stopCapturing();
+    deleteCard(doc, c1);
+    expect(readSnapshot(doc).cards.some((c) => c.id === c1)).toBe(false);
+    expect(readSnapshot(doc).reactions[c1]).toBeUndefined();
+
+    undoManager.undo();
+    expect(readSnapshot(doc).cards.some((c) => c.id === c1)).toBe(true);
+    expect(readSnapshot(doc).reactions[c1]?.['❤️']).toEqual(['u2']);
+
+    undoManager.redo();
+    expect(readSnapshot(doc).cards.some((c) => c.id === c1)).toBe(false);
+
+    // Remote peer update must never enter local undo history
+    const remoteDoc = new Y.Doc();
+    Y.applyUpdate(remoteDoc, Y.encodeStateAsUpdate(doc));
+    const remoteCardId = addCard(remoteDoc, {
+      columnId: colId,
+      authorId: 'u2',
+      authorName: 'Bob',
+      content: 'Remote peer card',
+    });
+    const remoteDelta = Y.encodeStateAsUpdate(remoteDoc, Y.encodeStateVector(doc));
+    Y.applyUpdate(doc, remoteDelta, 'remote-peer');
+
+    undoManager.undo(); // Should undo local deleteCard(c1), NOT Bob's remote card
+    const afterUndo = readSnapshot(doc);
+    expect(afterUndo.cards.some((c) => c.id === remoteCardId)).toBe(true);
+    expect(afterUndo.cards.some((c) => c.id === c1)).toBe(true);
+
+    undoManager.destroy();
   });
 });

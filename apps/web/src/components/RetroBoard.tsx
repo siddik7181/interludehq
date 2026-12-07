@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
@@ -13,8 +13,11 @@ import {
 } from '@dnd-kit/core';
 import {
   ArrowRight,
+  Calendar,
   Check,
+  CheckCircle2,
   CheckSquare,
+  Copy,
   CornerDownLeft,
   Dices,
   Download,
@@ -24,6 +27,7 @@ import {
   FileSpreadsheet,
   FileText,
   GripVertical,
+  Link2,
   Minus,
   Pencil,
   Plus,
@@ -35,6 +39,7 @@ import {
   ThumbsUp,
   Trash2,
   Ungroup,
+  X,
 } from 'lucide-react';
 import {
   MAX_ACTION_LENGTH,
@@ -58,10 +63,12 @@ import {
   removeVote,
   renameGroup,
   resetIcebreakerRound,
+  setCheckInMood,
   setRotiScore,
   setStep,
   shuffleIcebreakerQuestion,
   toggleActionItem,
+  toggleCardReaction,
   ungroupCard,
   updateCard,
   updateConfig,
@@ -71,13 +78,18 @@ import {
   exportRetroCsv,
   exportRetroJson,
   exportRetroMarkdown,
+  formatActionsChecklist,
 } from '../model/export';
-import type {
-  CardGroup,
-  ColumnColor,
-  Participant,
-  RetroCard,
-  RoomSnapshot,
+import {
+  CARD_REACTION_EMOJIS,
+  CHECKIN_MOODS,
+  type CardGroup,
+  type CardReactionEmoji,
+  type CheckInMood,
+  type ColumnColor,
+  type Participant,
+  type RetroCard,
+  type RoomSnapshot,
 } from '../model/types';
 import { Button, Input, Tip } from './ui/primitives';
 import { UserAvatar } from './ui/UserAvatar';
@@ -90,6 +102,80 @@ interface RetroBoardProps {
   currentUserId: string;
   currentUserName: string;
   currentUserAvatarSeed?: string;
+  isReady: boolean;
+  onToggleReady: () => void;
+}
+
+const MOOD_BAR_COLORS: Record<CheckInMood, string> = {
+  sunny: 'bg-[#E5A032]',
+  partly_cloudy: 'bg-[#4E8EC9]',
+  rainy: 'bg-[#86827B]',
+  stormy: 'bg-[#8B62C4]',
+};
+
+function CardReactionBar({
+  reactions,
+  currentUserId,
+  onToggle,
+  allowAdd = true,
+  className,
+}: {
+  reactions?: Partial<Record<CardReactionEmoji, string[]>>;
+  currentUserId: string;
+  onToggle: (emoji: CardReactionEmoji) => void;
+  allowAdd?: boolean;
+  className?: string;
+}) {
+  const activeEmojis = CARD_REACTION_EMOJIS.filter(
+    (emoji) => (reactions?.[emoji]?.length ?? 0) > 0,
+  );
+  const unusedEmojis = allowAdd
+    ? CARD_REACTION_EMOJIS.filter((emoji) => (reactions?.[emoji]?.length ?? 0) === 0)
+    : [];
+
+  if (activeEmojis.length === 0 && unusedEmojis.length === 0) return null;
+
+  return (
+    <div className={cn('no-print flex flex-wrap items-center gap-1', className)}>
+      {activeEmojis.map((emoji) => {
+        const users = reactions?.[emoji] ?? [];
+        const reacted = users.includes(currentUserId);
+        return (
+          <button
+            key={emoji}
+            type="button"
+            onClick={() => onToggle(emoji)}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums transition active:scale-[0.95]',
+              reacted
+                ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-fg)]'
+                : 'bg-[var(--bg-subtle)] text-[var(--fg-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--fg-primary)]',
+            )}
+            aria-label={`React with ${emoji} (${users.length})`}
+          >
+            <span>{emoji}</span>
+            <span>{users.length}</span>
+          </button>
+        );
+      })}
+      {unusedEmojis.length > 0 && (
+        <div className="inline-flex items-center gap-0.5 opacity-60 transition-opacity focus-within:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+          {unusedEmojis.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              onClick={() => onToggle(emoji)}
+              className="rounded-full px-1.5 py-0.5 text-[11px] grayscale transition hover:bg-[var(--bg-hover)] hover:grayscale-0 active:scale-[0.95]"
+              aria-label={`Add ${emoji} reaction`}
+              title={`React ${emoji}`}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 const COL_STYLES: Record<
@@ -250,12 +336,19 @@ export function RetroBoard({
   currentUserId,
   currentUserName,
   currentUserAvatarSeed,
+  isReady,
+  onToggleReady,
 }: RetroBoardProps) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [actionTitle, setActionTitle] = useState('');
   const [actionAssignee, setActionAssignee] = useState('');
+  const [actionDueDate, setActionDueDate] = useState('');
+  const [manualSource, setManualSource] = useState<{ id: string; label: string } | null>(null);
+  const [dismissedSpotlightId, setDismissedSpotlightId] = useState<string | null>(null);
+  const [copiedFormat, setCopiedFormat] = useState<'markdown' | 'jira' | null>(null);
+  const actionInputRef = useRef<HTMLInputElement | null>(null);
 
   const isFacilitator =
     Boolean(snapshot.facilitatorId) && snapshot.facilitatorId === currentUserId;
@@ -266,6 +359,37 @@ export function RetroBoard({
 
   const usedVotes = getVoterUsedVotes(snapshot.votes, currentUserId);
   const remainingVotes = Math.max(0, snapshot.config.maxVotes - usedVotes);
+
+  // Deduplicated ready count for the current step (always includes local user)
+  const readyByUser = new Map<string, boolean>();
+  for (const p of participants) {
+    const prev = readyByUser.get(p.id) ?? false;
+    readyByUser.set(p.id, prev || p.readyStep === snapshot.step);
+  }
+  readyByUser.set(currentUserId, isReady);
+  const totalReadyParticipants = readyByUser.size;
+  const readyCount = Array.from(readyByUser.values()).filter(Boolean).length;
+  const allReady = totalReadyParticipants > 0 && readyCount === totalReadyParticipants;
+
+  const handleCopyChecklist = async (format: 'markdown' | 'jira') => {
+    const text = formatActionsChecklist(snapshot.actions, format);
+    if (!text) {
+      toast('No action items to copy yet');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedFormat(format);
+      toast.success(
+        format === 'jira' ? 'Copied Jira checklist' : 'Copied Markdown / Linear checklist',
+      );
+      window.setTimeout(() => {
+        setCopiedFormat((prev) => (prev === format ? null : prev));
+      }, 1800);
+    } catch {
+      toast.error('Clipboard permission unavailable');
+    }
+  };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const activeId = String(event.active.id);
@@ -301,17 +425,26 @@ export function RetroBoard({
     setDrafts((prev) => ({ ...prev, [columnId]: '' }));
   };
 
-  const handleAddAction = (e: React.FormEvent) => {
+  const handleAddAction = (
+    e: React.FormEvent,
+    linkedSource?: { id: string; label: string } | null,
+  ) => {
     e.preventDefault();
     if (!actionTitle.trim()) return;
-    addActionItem(doc, actionTitle, actionAssignee);
+    addActionItem(doc, actionTitle, actionAssignee, {
+      dueDate: actionDueDate || undefined,
+      sourceId: linkedSource?.id,
+      sourceLabel: linkedSource?.label,
+    });
     setActionTitle('');
+    setActionDueDate('');
+    setManualSource(null);
   };
 
   const slug =
     snapshot.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'retro';
 
-  // STEP 1: ICEBREAKER — Pick a person & ask them a question about themselves
+  // STEP 1: ICEBREAKER — Weather Check-in + Pick a person & ask a question
   if (snapshot.step === 'icebreaker') {
     const uniquePeople = Array.from(
       new Map(
@@ -336,6 +469,19 @@ export function RetroBoard({
     const liveSpeakerSeed =
       (speakerId ? avatarSeedByUserId.get(speakerId) : undefined) ?? speakerAvatarSeed;
 
+    const myMood = snapshot.moods[currentUserId] ?? null;
+    const moodCounts: Record<CheckInMood, number> = {
+      sunny: 0,
+      partly_cloudy: 0,
+      rainy: 0,
+      stormy: 0,
+    };
+    for (const mood of Object.values(snapshot.moods)) {
+      if (mood in moodCounts) moodCounts[mood] += 1;
+    }
+    const totalMoods = Object.values(moodCounts).reduce((sum, n) => sum + n, 0);
+    const moodEmojiById = new Map(CHECKIN_MOODS.map((m) => [m.id, m.emoji]));
+
     return (
       <motion.main
         initial={{ opacity: 0, y: 6 }}
@@ -350,7 +496,7 @@ export function RetroBoard({
               Icebreaker
             </span>
             <p className="mt-0.5 text-xs text-[var(--fg-secondary)]">
-              Pick someone from the team and ask them a question about themselves.
+              Check in with the team&apos;s weather, then pick someone for a quick question.
             </p>
           </div>
           {isFacilitator && (
@@ -365,6 +511,74 @@ export function RetroBoard({
             </Button>
           )}
         </div>
+
+        {/* Optional 10-second Check-in Weather / Mood Bar */}
+        <section className="mb-4 rounded-2xl bg-[var(--bg-subtle)] p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--fg-muted)]">
+              Team Weather Check-in
+            </span>
+            <span className="text-[11px] tabular-nums text-[var(--fg-muted)]">
+              {totalMoods > 0
+                ? `${totalMoods} ${totalMoods === 1 ? 'person' : 'people'} checked in`
+                : 'How are you arriving today?'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {CHECKIN_MOODS.map((mood) => {
+              const selected = myMood === mood.id;
+              const count = moodCounts[mood.id];
+              return (
+                <button
+                  key={mood.id}
+                  type="button"
+                  onClick={() => setCheckInMood(doc, currentUserId, selected ? null : mood.id)}
+                  className={cn(
+                    'flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-medium transition-all duration-150 active:scale-[0.97]',
+                    selected
+                      ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-fg)] shadow-pill'
+                      : 'bg-[var(--bg-elevated)] text-[var(--fg-primary)] shadow-card hover:bg-[var(--bg-hover)]',
+                  )}
+                >
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <span className="text-sm leading-none">{mood.emoji}</span>
+                    <span className="truncate">{mood.label}</span>
+                  </span>
+                  {count > 0 && (
+                    <span
+                      className={cn(
+                        'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+                        selected
+                          ? 'bg-[var(--accent-solid-fg)]/15 text-[var(--accent-solid-fg)]'
+                          : 'bg-[var(--bg-subtle)] text-[var(--fg-secondary)]',
+                      )}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {totalMoods > 0 && (
+            <div className="mt-3 flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-hairline)]">
+              {CHECKIN_MOODS.map((mood) => {
+                const count = moodCounts[mood.id];
+                if (!count) return null;
+                return (
+                  <div
+                    key={mood.id}
+                    className={cn('h-full transition-all duration-300', MOOD_BAR_COLORS[mood.id])}
+                    style={{ width: `${(count / totalMoods) * 100}%` }}
+                    title={`${mood.label}: ${count}`}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {/* Spotlight Card */}
         <section className="rounded-3xl bg-[var(--bg-subtle)] p-6 sm:p-8">
@@ -471,6 +685,8 @@ export function RetroBoard({
             {uniquePeople.map((person) => {
               const isCurrent = person.id === speakerId;
               const hasGone = askedSet.has(person.id) && !isCurrent;
+              const personMood = snapshot.moods[person.id];
+              const personMoodEmoji = personMood ? moodEmojiById.get(personMood) : undefined;
               return (
                 <button
                   key={person.id}
@@ -489,6 +705,11 @@ export function RetroBoard({
                 >
                   <UserAvatar name={person.name} seed={person.avatarSeed} size={24} />
                   <span>{person.name}</span>
+                  {personMoodEmoji && (
+                    <span className="text-xs leading-none" aria-label={`Weather: ${personMood}`}>
+                      {personMoodEmoji}
+                    </span>
+                  )}
                   {hasGone && <Check className="h-3 w-3 text-[#2E8B57]" />}
                 </button>
               );
@@ -503,6 +724,26 @@ export function RetroBoard({
   if (snapshot.step === 'discuss') {
     const items = getSortedDiscussionItems(snapshot);
     const colMap = new Map(snapshot.columns.map((c) => [c.id, c]));
+
+    const spotlightItem = snapshot.config.spotlightId
+      ? items.find((it) => it.id === snapshot.config.spotlightId)
+      : undefined;
+    const spotlightSource =
+      spotlightItem && spotlightItem.id !== dismissedSpotlightId
+        ? {
+            id: spotlightItem.id,
+            label:
+              spotlightItem.kind === 'group'
+                ? spotlightItem.title
+                : spotlightItem.cards[0].content,
+          }
+        : null;
+    const activeActionSource = manualSource ?? spotlightSource;
+
+    const handleLinkCardToAction = (id: string, label: string) => {
+      setManualSource({ id, label });
+      actionInputRef.current?.focus();
+    };
 
     return (
       <motion.main
@@ -528,12 +769,14 @@ export function RetroBoard({
               const col = colMap.get(item.columnId);
               const style = COL_STYLES[col?.color ?? 'slate'];
               const isSpotlight = snapshot.config.spotlightId === item.id;
+              const itemLabel =
+                item.kind === 'group' ? item.title : item.cards[0].content;
               return (
                 <motion.div
                   layout
                   key={item.id}
                   className={cn(
-                    'rounded-2xl bg-[var(--bg-elevated)] p-4 transition-all duration-200',
+                    'group rounded-2xl bg-[var(--bg-elevated)] p-4 transition-all duration-200',
                     isSpotlight
                       ? 'shadow-float ring-1 ring-[var(--fg-primary)]'
                       : 'shadow-card',
@@ -561,19 +804,33 @@ export function RetroBoard({
                         </span>
                       )}
                     </div>
-                    {isFacilitator && (
+                    <div className="flex items-center gap-1">
                       <Button
                         type="button"
-                        variant={isSpotlight ? 'primary' : 'ghost'}
+                        variant="ghost"
                         size="xs"
-                        onClick={() =>
-                          updateConfig(doc, { spotlightId: isSpotlight ? null : item.id })
-                        }
+                        onClick={() => handleLinkCardToAction(item.id, itemLabel)}
+                        title="Create an action item linked to this topic"
                       >
-                        <Sparkles className="h-3 w-3" />
-                        {isSpotlight ? 'Spotlit' : 'Spotlight'}
+                        <Link2 className="h-3 w-3" />
+                        <span className="hidden sm:inline">Add action</span>
                       </Button>
-                    )}
+                      {isFacilitator && (
+                        <Button
+                          type="button"
+                          variant={isSpotlight ? 'primary' : 'ghost'}
+                          size="xs"
+                          onClick={() => {
+                            const nextId = isSpotlight ? null : item.id;
+                            updateConfig(doc, { spotlightId: nextId });
+                            if (nextId) setDismissedSpotlightId(null);
+                          }}
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          {isSpotlight ? 'Spotlit' : 'Spotlight'}
+                        </Button>
+                      )}
+                    </div>
                   </div>
 
                   {item.kind === 'group' ? (
@@ -581,20 +838,40 @@ export function RetroBoard({
                       <h3 className="mb-2 text-[14px] font-semibold tracking-[-0.01em] text-[var(--fg-primary)]">
                         {item.title}
                       </h3>
-                      <ul className="space-y-1.5 border-l-2 border-[var(--border-hairline)] pl-3">
+                      <ul className="space-y-2 border-l-2 border-[var(--border-hairline)] pl-3">
                         {item.cards.map((c) => (
                           <li key={c.id} className="text-[13px] leading-relaxed text-[var(--fg-primary)]">
-                            {c.content}{' '}
-                            <span className="text-xs text-[var(--fg-muted)]">— {c.authorName}</span>
+                            <div>
+                              {c.content}{' '}
+                              <span className="text-xs text-[var(--fg-muted)]">— {c.authorName}</span>
+                            </div>
+                            <CardReactionBar
+                              reactions={snapshot.reactions[c.id]}
+                              currentUserId={currentUserId}
+                              onToggle={(emoji) =>
+                                toggleCardReaction(doc, c.id, emoji, currentUserId)
+                              }
+                              className="mt-1"
+                            />
                           </li>
                         ))}
                       </ul>
                     </>
                   ) : (
-                    <p className="text-[14px] leading-relaxed text-[var(--fg-primary)]">
-                      {item.cards[0].content}{' '}
-                      <span className="text-xs text-[var(--fg-muted)]">— {item.cards[0].authorName}</span>
-                    </p>
+                    <>
+                      <p className="text-[14px] leading-relaxed text-[var(--fg-primary)]">
+                        {item.cards[0].content}{' '}
+                        <span className="text-xs text-[var(--fg-muted)]">— {item.cards[0].authorName}</span>
+                      </p>
+                      <CardReactionBar
+                        reactions={snapshot.reactions[item.cards[0].id]}
+                        currentUserId={currentUserId}
+                        onToggle={(emoji) =>
+                          toggleCardReaction(doc, item.cards[0].id, emoji, currentUserId)
+                        }
+                        className="mt-2"
+                      />
+                    </>
                   )}
                 </motion.div>
               );
@@ -603,19 +880,66 @@ export function RetroBoard({
         </section>
 
         <aside className="rounded-2xl bg-[var(--bg-subtle)] p-5 lg:sticky lg:top-28 lg:self-start">
-          <h2 className="mb-3 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--fg-muted)]">
-            Action Items ({snapshot.actions.length})
-          </h2>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--fg-muted)]">
+              Action Items ({snapshot.actions.length})
+            </h2>
+            {snapshot.actions.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => handleCopyChecklist('markdown')}
+              >
+                {copiedFormat === 'markdown' ? (
+                  <>
+                    <Check className="h-3 w-3 text-[#2E8B57]" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    Copy MD
+                  </>
+                )}
+              </Button>
+            )}
+          </div>
 
-          <form onSubmit={handleAddAction} className="mb-4 space-y-2">
+          <form onSubmit={(e) => handleAddAction(e, activeActionSource)} className="mb-4 space-y-2">
+            {activeActionSource && (
+              <div className="flex items-center justify-between gap-1.5 rounded-lg bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px] text-[var(--fg-secondary)] shadow-card">
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <Link2 className="h-3 w-3 shrink-0 text-[var(--fg-muted)]" />
+                  <span className="truncate">
+                    Linked: <strong className="font-medium text-[var(--fg-primary)]">{activeActionSource.label}</strong>
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (manualSource) {
+                      setManualSource(null);
+                    } else if (spotlightItem) {
+                      setDismissedSpotlightId(spotlightItem.id);
+                    }
+                  }}
+                  className="shrink-0 rounded p-0.5 text-[var(--fg-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--fg-primary)]"
+                  title="Unlink context"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )}
             <Input
+              ref={actionInputRef}
               type="text"
               value={actionTitle}
               maxLength={MAX_ACTION_LENGTH}
               onChange={(e) => setActionTitle(e.target.value)}
               placeholder="What will we change next sprint?"
             />
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-1.5">
               <Input
                 type="text"
                 list="retro-participants"
@@ -630,6 +954,14 @@ export function RetroBoard({
                   <option key={p.clientId} value={p.name} />
                 ))}
               </datalist>
+              <Input
+                type="date"
+                value={actionDueDate}
+                onChange={(e) => setActionDueDate(e.target.value)}
+                aria-label="Target date (optional)"
+                title="Target date (optional)"
+                className="h-8 w-[126px] px-2 text-[11px] tabular-nums"
+              />
               <Button type="submit" variant="primary" size="sm">
                 <Plus className="h-3.5 w-3.5" />
                 Add
@@ -664,9 +996,21 @@ export function RetroBoard({
                   >
                     {act.title}
                   </div>
-                  {act.assigneeName && (
-                    <div className="mt-0.5 text-[11px] font-medium text-[var(--fg-secondary)]">
-                      @{act.assigneeName}
+                  {(act.assigneeName || act.dueDate) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-medium text-[var(--fg-secondary)]">
+                      {act.assigneeName && <span>@{act.assigneeName}</span>}
+                      {act.dueDate && (
+                        <span className="inline-flex items-center gap-1 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--fg-muted)]">
+                          <Calendar className="h-2.5 w-2.5" />
+                          {act.dueDate}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {act.sourceLabel && (
+                    <div className="mt-1 flex items-center gap-1 text-[11px] text-[var(--fg-muted)]">
+                      <Link2 className="h-2.5 w-2.5 shrink-0" />
+                      <span className="truncate">{act.sourceLabel}</span>
                     </div>
                   )}
                 </div>
@@ -818,30 +1162,88 @@ export function RetroBoard({
           </h2>
 
           <div className="mb-6">
-            <h3 className="mb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--fg-muted)]">
-              Action Items ({snapshot.actions.length})
-            </h3>
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--fg-muted)]">
+                Action Items ({snapshot.actions.length})
+              </h3>
+              {snapshot.actions.length > 0 && (
+                <div className="no-print flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => handleCopyChecklist('markdown')}
+                  >
+                    {copiedFormat === 'markdown' ? (
+                      <>
+                        <Check className="h-3 w-3 text-[#2E8B57]" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3 text-[var(--fg-secondary)]" />
+                        Copy Markdown / Linear
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => handleCopyChecklist('jira')}
+                  >
+                    {copiedFormat === 'jira' ? (
+                      <>
+                        <Check className="h-3 w-3 text-[#2E8B57]" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3 text-[var(--fg-secondary)]" />
+                        Copy for Jira
+                      </>
+                    )}
+                  </Button>
+                </div>
+              )}
+            </div>
             {snapshot.actions.length === 0 ? (
               <p className="text-sm text-[var(--fg-muted)]">No action items recorded.</p>
             ) : (
-              <ul className="space-y-1.5 text-[13px]">
+              <ul className="space-y-2 text-[13px]">
                 {snapshot.actions.map((a) => (
-                  <li key={a.id} className="flex items-center gap-2">
-                    <span>{a.done ? '☑' : '☐'}</span>
-                    <span
-                      className={
-                        a.done
-                          ? 'text-[var(--fg-muted)] line-through'
-                          : 'text-[var(--fg-primary)]'
-                      }
-                    >
-                      {a.title}
-                    </span>
-                    {a.assigneeName && (
-                      <span className="text-xs font-medium text-[var(--fg-secondary)]">
-                        @{a.assigneeName}
-                      </span>
-                    )}
+                  <li key={a.id} className="flex items-start gap-2">
+                    <span className="mt-0.5">{a.done ? '☑' : '☐'}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={
+                            a.done
+                              ? 'text-[var(--fg-muted)] line-through'
+                              : 'text-[var(--fg-primary)]'
+                          }
+                        >
+                          {a.title}
+                        </span>
+                        {a.assigneeName && (
+                          <span className="text-xs font-medium text-[var(--fg-secondary)]">
+                            @{a.assigneeName}
+                          </span>
+                        )}
+                        {a.dueDate && (
+                          <span className="inline-flex items-center gap-1 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--fg-muted)]">
+                            <Calendar className="h-2.5 w-2.5" />
+                            {a.dueDate}
+                          </span>
+                        )}
+                      </div>
+                      {a.sourceLabel && (
+                        <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--fg-muted)]">
+                          <Link2 className="h-2.5 w-2.5 shrink-0" />
+                          <span className="truncate">{a.sourceLabel}</span>
+                        </div>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -921,26 +1323,53 @@ export function RetroBoard({
               </kbd>{' '}
               to post.
             </span>
-            {isFacilitator && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums',
+                  allReady
+                    ? 'bg-[var(--tag-emerald-bg)] text-[var(--tag-emerald-fg)]'
+                    : 'bg-[var(--bg-subtle)] text-[var(--fg-secondary)]',
+                )}
+              >
+                {allReady && <Check className="h-3 w-3" />}
+                {allReady
+                  ? `All ${totalReadyParticipants} ready`
+                  : `${readyCount}/${totalReadyParticipants} ready`}
+              </span>
               <Button
                 type="button"
-                variant={snapshot.config.blurOthers ? 'primary' : 'secondary'}
+                variant={isReady ? 'primary' : 'secondary'}
                 size="xs"
-                onClick={() => updateConfig(doc, { blurOthers: !snapshot.config.blurOthers })}
-              >
-                {snapshot.config.blurOthers ? (
-                  <>
-                    <Eye className="h-3.5 w-3.5" />
-                    Reveal All Cards
-                  </>
-                ) : (
-                  <>
-                    <EyeOff className="h-3.5 w-3.5" />
-                    Blur Others&apos; Cards
-                  </>
+                onClick={onToggleReady}
+                className={cn(
+                  isReady && 'bg-[#2E8B57] text-white hover:bg-[#27784B]',
                 )}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {isReady ? 'Done' : "I'm Done"}
               </Button>
-            )}
+              {isFacilitator && (
+                <Button
+                  type="button"
+                  variant={snapshot.config.blurOthers ? 'primary' : 'secondary'}
+                  size="xs"
+                  onClick={() => updateConfig(doc, { blurOthers: !snapshot.config.blurOthers })}
+                >
+                  {snapshot.config.blurOthers ? (
+                    <>
+                      <Eye className="h-3.5 w-3.5" />
+                      Reveal All Cards
+                    </>
+                  ) : (
+                    <>
+                      <EyeOff className="h-3.5 w-3.5" />
+                      Blur Others&apos; Cards
+                    </>
+                  )}
+                </Button>
+              )}
+            </div>
           </>
         )}
 
@@ -953,7 +1382,7 @@ export function RetroBoard({
 
         {snapshot.step === 'vote' && (
           <>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <span className="text-[var(--fg-secondary)]">
                 Vote on teammates&apos; cards or themes you want to discuss most.
               </span>
@@ -961,23 +1390,50 @@ export function RetroBoard({
                 {remainingVotes} / {snapshot.config.maxVotes} left
               </span>
             </div>
-            {isFacilitator && (
-              <div className="flex items-center gap-2">
-                <span className="text-[var(--fg-muted)]">Votes / person</span>
-                <Input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={snapshot.config.maxVotes}
-                  onChange={(e) =>
-                    updateConfig(doc, {
-                      maxVotes: Math.max(1, Math.min(20, Number(e.target.value) || 1)),
-                    })
-                  }
-                  className="h-7 w-16 px-2 text-center text-xs font-semibold tabular-nums"
-                />
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums',
+                  allReady
+                    ? 'bg-[var(--tag-emerald-bg)] text-[var(--tag-emerald-fg)]'
+                    : 'bg-[var(--bg-subtle)] text-[var(--fg-secondary)]',
+                )}
+              >
+                {allReady && <Check className="h-3 w-3" />}
+                {allReady
+                  ? `All ${totalReadyParticipants} ready`
+                  : `${readyCount}/${totalReadyParticipants} ready`}
+              </span>
+              <Button
+                type="button"
+                variant={isReady ? 'primary' : 'secondary'}
+                size="xs"
+                onClick={onToggleReady}
+                className={cn(
+                  isReady && 'bg-[#2E8B57] text-white hover:bg-[#27784B]',
+                )}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {isReady ? 'Done' : "I'm Done"}
+              </Button>
+              {isFacilitator && (
+                <div className="flex items-center gap-2">
+                  <span className="text-[var(--fg-muted)]">Votes / person</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={snapshot.config.maxVotes}
+                    onChange={(e) =>
+                      updateConfig(doc, {
+                        maxVotes: Math.max(1, Math.min(20, Number(e.target.value) || 1)),
+                      })
+                    }
+                    className="h-7 w-16 px-2 text-center text-xs font-semibold tabular-nums"
+                  />
+                </div>
+              )}
+            </div>
           </>
         )}
       </div>
@@ -1207,6 +1663,17 @@ export function RetroBoard({
                           >
                             {card.content}
                           </p>
+                          {!blurred && (
+                            <CardReactionBar
+                              reactions={snapshot.reactions[card.id]}
+                              currentUserId={currentUserId}
+                              onToggle={(emoji) =>
+                                toggleCardReaction(doc, card.id, emoji, currentUserId)
+                              }
+                              allowAdd={snapshot.step === 'comments'}
+                              className="mt-2"
+                            />
+                          )}
                           <div className="mt-2.5 flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--fg-muted)]">
                               <UserAvatar

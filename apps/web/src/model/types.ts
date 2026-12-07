@@ -22,6 +22,22 @@ export interface IcebreakerState {
 
 export type ColumnColor = 'emerald' | 'rose' | 'amber' | 'sky' | 'violet' | 'slate';
 
+export const CARD_REACTION_EMOJIS = ['👍', '❤️', '🔥', '👏'] as const;
+export type CardReactionEmoji = (typeof CARD_REACTION_EMOJIS)[number];
+
+export type CheckInMood = 'sunny' | 'partly_cloudy' | 'rainy' | 'stormy';
+
+export const CHECKIN_MOODS: ReadonlyArray<{
+  id: CheckInMood;
+  emoji: string;
+  label: string;
+}> = [
+  { id: 'sunny', emoji: '☀️', label: 'Sunny' },
+  { id: 'partly_cloudy', emoji: '⛅', label: 'Partly cloudy' },
+  { id: 'rainy', emoji: '🌧️', label: 'Rainy' },
+  { id: 'stormy', emoji: '⛈️', label: 'Stormy' },
+];
+
 export interface ColumnDef {
   id: string;
   title: string;
@@ -53,6 +69,9 @@ export interface ActionItem {
   assigneeName: string;
   done: boolean;
   createdAt: number;
+  dueDate?: string;
+  sourceId?: string;
+  sourceLabel?: string;
 }
 
 export interface RadarAxis {
@@ -61,12 +80,21 @@ export interface RadarAxis {
   description: string;
 }
 
+export interface RadarNote {
+  authorId: string;
+  authorName: string;
+  authorAvatarSeed?: string;
+  text: string;
+  updatedAt: number;
+}
+
 export interface RoomConfig {
   maxVotes: number;
   blurOthers: boolean;
   timerEndsAt: number | null;
   timerPausedMs: number | null;
   spotlightId: string | null;
+  handsClearedAt: number;
 }
 
 export interface Participant {
@@ -76,6 +104,8 @@ export interface Participant {
   color: string;
   avatarSeed?: string;
   avatarClaimedAt?: number;
+  readyStep?: RetroStep | null;
+  handRaisedAt?: number | null;
 }
 
 export interface RoomSnapshot {
@@ -90,10 +120,13 @@ export interface RoomSnapshot {
   cards: RetroCard[];
   groups: CardGroup[];
   votes: Record<string, number>; // `${voterId}:${targetId}` -> count
+  reactions: Record<string, Record<string, string[]>>; // cardId -> emoji -> userIds
+  moods: Record<string, CheckInMood>; // participantId -> mood
   actions: ActionItem[];
   roti: Record<string, number>; // participantId -> 1..5
   radarAxes: RadarAxis[];
   radarScores: Record<string, Record<string, number>>; // participantId -> { axisId -> 1..5 }
+  radarNotes: Record<string, RadarNote[]>; // axisId -> notes
 }
 
 export interface RetroTemplate {

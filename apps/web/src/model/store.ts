@@ -2,9 +2,12 @@ import * as Y from 'yjs';
 import type {
   ActionItem,
   CardGroup,
+  CardReactionEmoji,
+  CheckInMood,
   ColumnDef,
   IcebreakerState,
   RadarAxis,
+  RadarNote,
   RetroCard,
   RetroStep,
   RoomConfig,
@@ -19,8 +22,39 @@ export const MAX_TITLE_LENGTH = 120;
 export const MAX_SHORT_TEXT_LENGTH = 200;
 export const MAX_TAG_LENGTH = 40;
 
+/**
+ * Transaction origin used for local user edits tracked by Y.UndoManager.
+ * Remote sync updates, room initialization, and background avatar sync use
+ * different origins so Cmd/Ctrl+Z only undoes the current user's content edits.
+ */
+export const UNDO_ORIGIN = 'interlude:local-undo';
+
+export function createRoomUndoManager(doc: Y.Doc): Y.UndoManager {
+  return new Y.UndoManager(
+    [
+      doc.getMap('cards'),
+      doc.getMap('groups'),
+      doc.getMap('actions'),
+      doc.getMap('reactions'),
+      doc.getArray('radarAxes'),
+      doc.getMap('radarScores'),
+      doc.getMap('radarNotes'),
+    ],
+    {
+      trackedOrigins: new Set([UNDO_ORIGIN]),
+      captureTimeout: 500,
+    },
+  );
+}
+
 function clampText(value: string, max: number): string {
   return value.trim().slice(0, max);
+}
+
+function sanitizeDueDate(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : undefined;
 }
 
 function makeId(prefix: string): string {
@@ -34,6 +68,7 @@ const DEFAULT_CONFIG: RoomConfig = {
   timerEndsAt: null,
   timerPausedMs: null,
   spotlightId: null,
+  handsClearedAt: 0,
 };
 
 const DEFAULT_ICEBREAKER: IcebreakerState = {
@@ -131,6 +166,25 @@ export function readSnapshot(doc: Y.Doc): RoomSnapshot {
     if (v > 0) votes[k] = v;
   });
 
+  const reactionsMap = doc.getMap<number>('reactions');
+  const reactions: Record<string, Record<string, string[]>> = {};
+  reactionsMap.forEach((v, k) => {
+    if (!v) return;
+    const parts = k.split('|');
+    if (parts.length !== 3) return;
+    const [cardId, emoji, userId] = parts;
+    if (!cardId || !emoji || !userId) return;
+    if (!reactions[cardId]) reactions[cardId] = {};
+    if (!reactions[cardId][emoji]) reactions[cardId][emoji] = [];
+    reactions[cardId][emoji].push(userId);
+  });
+
+  const moodsMap = doc.getMap<CheckInMood>('moods');
+  const moods: Record<string, CheckInMood> = {};
+  moodsMap.forEach((v, k) => {
+    if (v) moods[k] = v;
+  });
+
   const actionsMap = doc.getMap<ActionItem>('actions');
   const actions: ActionItem[] = [];
   actionsMap.forEach((v) => actions.push(v));
@@ -147,6 +201,19 @@ export function readSnapshot(doc: Y.Doc): RoomSnapshot {
   radarScoresMap.forEach((v, k) => {
     radarScores[k] = { ...v };
   });
+
+  const radarNotesMap = doc.getMap<RadarNote>('radarNotes');
+  const radarNotes: Record<string, RadarNote[]> = {};
+  radarNotesMap.forEach((v, k) => {
+    const sep = k.indexOf('|');
+    if (sep <= 0 || !v?.text) return;
+    const axisId = k.slice(0, sep);
+    if (!radarNotes[axisId]) radarNotes[axisId] = [];
+    radarNotes[axisId].push(v);
+  });
+  for (const list of Object.values(radarNotes)) {
+    list.sort((a, b) => a.updatedAt - b.updatedAt);
+  }
 
   const rawIcebreaker = (meta.get('icebreaker') as Partial<IcebreakerState> | undefined) ?? {};
 
@@ -166,10 +233,13 @@ export function readSnapshot(doc: Y.Doc): RoomSnapshot {
     cards,
     groups,
     votes,
+    reactions,
+    moods,
     actions,
     roti,
     radarAxes: doc.getArray<RadarAxis>('radarAxes').toArray(),
     radarScores,
+    radarNotes,
   };
 }
 
@@ -276,6 +346,62 @@ export function setFacilitator(
   return true;
 }
 
+/**
+ * Allows another participant to recover host controls if the current host has
+ * disconnected (i.e. is absent from active Awareness participants).
+ * Refuses to take host while the current facilitator is still online.
+ */
+export function claimFacilitator(
+  doc: Y.Doc,
+  claimantId: string,
+  onlineParticipantIds: Iterable<string>,
+): boolean {
+  if (!claimantId) return false;
+  const meta = doc.getMap<unknown>('meta');
+  const current = (meta.get('facilitatorId') as string) || '';
+  if (current && current !== claimantId) {
+    const online = new Set(onlineParticipantIds);
+    if (online.has(current)) return false;
+  }
+  meta.set('facilitatorId', claimantId);
+  return true;
+}
+
+export function clearRaisedHands(doc: Y.Doc): void {
+  updateConfig(doc, { handsClearedAt: Date.now() });
+}
+
+export function toggleCardReaction(
+  doc: Y.Doc,
+  cardId: string,
+  emoji: CardReactionEmoji,
+  userId: string,
+): boolean {
+  if (!cardId || !userId) return false;
+  const reactions = doc.getMap<number>('reactions');
+  const key = `${cardId}|${emoji}|${userId}`;
+  if (reactions.get(key)) {
+    reactions.delete(key);
+    return false;
+  }
+  reactions.set(key, 1);
+  return true;
+}
+
+export function setCheckInMood(
+  doc: Y.Doc,
+  participantId: string,
+  mood: CheckInMood | null,
+): void {
+  if (!participantId) return;
+  const moods = doc.getMap<CheckInMood>('moods');
+  if (!mood || moods.get(participantId) === mood) {
+    moods.delete(participantId);
+  } else {
+    moods.set(participantId, mood);
+  }
+}
+
 export function updateConfig(doc: Y.Doc, patch: Partial<RoomConfig>): void {
   const meta = doc.getMap<unknown>('meta');
   const current = (meta.get('config') as Partial<RoomConfig> | undefined) ?? {};
@@ -344,7 +470,9 @@ export function addCard(
     content: text,
     createdAt: Date.now(),
   };
-  doc.getMap<RetroCard>('cards').set(id, card);
+  doc.transact(() => {
+    doc.getMap<RetroCard>('cards').set(id, card);
+  }, UNDO_ORIGIN);
   return id;
 }
 
@@ -353,7 +481,9 @@ export function updateCard(doc: Y.Doc, cardId: string, content: string): void {
   const existing = cards.get(cardId);
   const text = clampText(content, MAX_CARD_LENGTH);
   if (!existing || !text) return;
-  cards.set(cardId, { ...existing, content: text });
+  doc.transact(() => {
+    cards.set(cardId, { ...existing, content: text });
+  }, UNDO_ORIGIN);
 }
 
 export function syncUserAvatarInDoc(doc: Y.Doc, userId: string, avatarSeed: string): void {
@@ -368,17 +498,28 @@ export function syncUserAvatarInDoc(doc: Y.Doc, userId: string, avatarSeed: stri
     }
   });
 
+  const radarNotes = doc.getMap<RadarNote>('radarNotes');
+  const notesToUpdate: Array<[string, RadarNote]> = [];
+  radarNotes.forEach((note, key) => {
+    if (note.authorId === userId && note.authorAvatarSeed !== cleanSeed) {
+      notesToUpdate.push([key, note]);
+    }
+  });
+
   const meta = doc.getMap<unknown>('meta');
   const icebreaker = meta.get('icebreaker') as IcebreakerState | undefined;
   const shouldUpdateSpeaker = Boolean(
     icebreaker?.speakerId === userId && icebreaker.speakerAvatarSeed !== cleanSeed,
   );
 
-  if (cardsToUpdate.length === 0 && !shouldUpdateSpeaker) return;
+  if (cardsToUpdate.length === 0 && notesToUpdate.length === 0 && !shouldUpdateSpeaker) return;
 
   doc.transact(() => {
     for (const [id, card] of cardsToUpdate) {
       cards.set(id, { ...card, authorAvatarSeed: cleanSeed });
+    }
+    for (const [key, note] of notesToUpdate) {
+      radarNotes.set(key, { ...note, authorAvatarSeed: cleanSeed });
     }
     if (shouldUpdateSpeaker && icebreaker) {
       meta.set('icebreaker', {
@@ -394,10 +535,19 @@ export function deleteCard(doc: Y.Doc, cardId: string): void {
     const cards = doc.getMap<RetroCard>('cards');
     const existing = cards.get(cardId);
     cards.delete(cardId);
+    const reactions = doc.getMap<number>('reactions');
+    const prefix = `${cardId}|`;
+    const toDelete: string[] = [];
+    reactions.forEach((_, key) => {
+      if (key.startsWith(prefix)) toDelete.push(key);
+    });
+    for (const key of toDelete) {
+      reactions.delete(key);
+    }
     if (existing?.groupId) {
       cleanupEmptyOrSingletonGroup(doc, existing.groupId);
     }
-  });
+  }, UNDO_ORIGIN);
 }
 
 function cleanupEmptyOrSingletonGroup(doc: Y.Doc, groupId: string): void {
@@ -448,7 +598,7 @@ export function mergeCardsIntoGroup(
     if (oldSourceGroup && oldSourceGroup !== resultGroupId) {
       cleanupEmptyOrSingletonGroup(doc, oldSourceGroup);
     }
-  });
+  }, UNDO_ORIGIN);
   return resultGroupId;
 }
 
@@ -465,7 +615,7 @@ export function addCardToGroup(doc: Y.Doc, cardId: string, groupId: string): voi
     if (oldGroup) {
       cleanupEmptyOrSingletonGroup(doc, oldGroup);
     }
-  });
+  }, UNDO_ORIGIN);
 }
 
 export function ungroupCard(doc: Y.Doc, cardId: string): void {
@@ -476,7 +626,7 @@ export function ungroupCard(doc: Y.Doc, cardId: string): void {
     const oldGroup = card.groupId;
     cards.set(card.id, { ...card, groupId: null });
     cleanupEmptyOrSingletonGroup(doc, oldGroup);
-  });
+  }, UNDO_ORIGIN);
 }
 
 export function renameGroup(
@@ -487,11 +637,13 @@ export function renameGroup(
   const groups = doc.getMap<CardGroup>('groups');
   const existing = groups.get(groupId);
   if (!existing) return;
-  groups.set(groupId, {
-    ...existing,
-    title: patch.title !== undefined ? patch.title.slice(0, MAX_TITLE_LENGTH) : existing.title,
-    topic: patch.topic !== undefined ? patch.topic.slice(0, MAX_TAG_LENGTH) : existing.topic,
-  });
+  doc.transact(() => {
+    groups.set(groupId, {
+      ...existing,
+      title: patch.title !== undefined ? patch.title.slice(0, MAX_TITLE_LENGTH) : existing.title,
+      topic: patch.topic !== undefined ? patch.topic.slice(0, MAX_TAG_LENGTH) : existing.topic,
+    });
+  }, UNDO_ORIGIN);
 }
 
 export function getVoterUsedVotes(votes: Record<string, number>, voterId: string): number {
@@ -550,17 +702,29 @@ export function removeVote(doc: Y.Doc, voterId: string, targetId: string): void 
   }
 }
 
-export function addActionItem(doc: Y.Doc, title: string, assigneeName: string): string {
+export function addActionItem(
+  doc: Y.Doc,
+  title: string,
+  assigneeName: string,
+  options?: { dueDate?: string; sourceId?: string; sourceLabel?: string },
+): string {
   const text = clampText(title, MAX_ACTION_LENGTH);
   if (!text) return '';
   const id = makeId('act');
-  doc.getMap<ActionItem>('actions').set(id, {
+  const dueDate = sanitizeDueDate(options?.dueDate);
+  const sourceLabel = options?.sourceLabel ? clampText(options.sourceLabel, MAX_TITLE_LENGTH) : undefined;
+  const item: ActionItem = {
     id,
     title: text,
     assigneeName: clampText(assigneeName, MAX_TAG_LENGTH),
     done: false,
     createdAt: Date.now(),
-  });
+    ...(dueDate ? { dueDate } : {}),
+    ...(options?.sourceId && sourceLabel ? { sourceId: options.sourceId, sourceLabel } : {}),
+  };
+  doc.transact(() => {
+    doc.getMap<ActionItem>('actions').set(id, item);
+  }, UNDO_ORIGIN);
   return id;
 }
 
@@ -568,28 +732,50 @@ export function toggleActionItem(doc: Y.Doc, actionId: string): void {
   const actions = doc.getMap<ActionItem>('actions');
   const existing = actions.get(actionId);
   if (!existing) return;
-  actions.set(actionId, { ...existing, done: !existing.done });
+  doc.transact(() => {
+    actions.set(actionId, { ...existing, done: !existing.done });
+  }, UNDO_ORIGIN);
 }
 
 export function updateActionItem(
   doc: Y.Doc,
   actionId: string,
-  patch: Partial<Pick<ActionItem, 'title' | 'assigneeName'>>,
+  patch: Partial<Pick<ActionItem, 'title' | 'assigneeName' | 'dueDate' | 'sourceId' | 'sourceLabel'>>,
 ): void {
   const actions = doc.getMap<ActionItem>('actions');
   const existing = actions.get(actionId);
   if (!existing) return;
-  actions.set(actionId, {
+  const next: ActionItem = {
     ...existing,
     ...(patch.title !== undefined ? { title: clampText(patch.title, MAX_ACTION_LENGTH) } : {}),
     ...(patch.assigneeName !== undefined
       ? { assigneeName: clampText(patch.assigneeName, MAX_TAG_LENGTH) }
       : {}),
-  });
+  };
+  if ('dueDate' in patch) {
+    const clean = sanitizeDueDate(patch.dueDate);
+    if (clean) next.dueDate = clean;
+    else delete next.dueDate;
+  }
+  if ('sourceId' in patch || 'sourceLabel' in patch) {
+    const label = patch.sourceLabel ? clampText(patch.sourceLabel, MAX_TITLE_LENGTH) : undefined;
+    if (patch.sourceId && label) {
+      next.sourceId = patch.sourceId;
+      next.sourceLabel = label;
+    } else {
+      delete next.sourceId;
+      delete next.sourceLabel;
+    }
+  }
+  doc.transact(() => {
+    actions.set(actionId, next);
+  }, UNDO_ORIGIN);
 }
 
 export function deleteActionItem(doc: Y.Doc, actionId: string): void {
-  doc.getMap<ActionItem>('actions').delete(actionId);
+  doc.transact(() => {
+    doc.getMap<ActionItem>('actions').delete(actionId);
+  }, UNDO_ORIGIN);
 }
 
 export function setRotiScore(doc: Y.Doc, participantId: string, score: number): void {
@@ -631,7 +817,7 @@ export function setRadarAxes(doc: Y.Doc, axes: Omit<RadarAxis, 'id'>[]): void {
         description: clampText(a.description, MAX_SHORT_TEXT_LENGTH),
       })),
     );
-  });
+  }, UNDO_ORIGIN);
 }
 
 export function setRadarScore(
@@ -643,7 +829,38 @@ export function setRadarScore(
   const clamped = Math.max(1, Math.min(5, Math.round(score)));
   const map = doc.getMap<Record<string, number>>('radarScores');
   const existing = map.get(participantId) ?? {};
-  map.set(participantId, { ...existing, [axisId]: clamped });
+  doc.transact(() => {
+    map.set(participantId, { ...existing, [axisId]: clamped });
+  }, UNDO_ORIGIN);
+}
+
+export function setRadarNote(
+  doc: Y.Doc,
+  params: {
+    axisId: string;
+    authorId: string;
+    authorName: string;
+    authorAvatarSeed?: string;
+    text: string;
+  },
+): void {
+  if (!params.axisId || !params.authorId) return;
+  const map = doc.getMap<RadarNote>('radarNotes');
+  const key = `${params.axisId}|${params.authorId}`;
+  const clean = clampText(params.text, MAX_ACTION_LENGTH);
+  doc.transact(() => {
+    if (!clean) {
+      map.delete(key);
+    } else {
+      map.set(key, {
+        authorId: params.authorId,
+        authorName: clampText(params.authorName, MAX_TAG_LENGTH),
+        ...(params.authorAvatarSeed ? { authorAvatarSeed: params.authorAvatarSeed } : {}),
+        text: clean,
+        updatedAt: Date.now(),
+      });
+    }
+  }, UNDO_ORIGIN);
 }
 
 export interface RadarAxisStat {

@@ -3,29 +3,38 @@ import type * as Y from 'yjs';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import {
+  ChevronDown,
+  ChevronUp,
   FileSpreadsheet,
   FileText,
   Image,
+  MessageSquare,
   Plus,
   Printer,
   Trash2,
 } from 'lucide-react';
 import {
+  MAX_ACTION_LENGTH,
   MAX_SHORT_TEXT_LENGTH,
   MAX_TITLE_LENGTH,
   computeRadarSummary,
   setRadarAxes,
+  setRadarNote,
   setRadarScore,
 } from '../model/store';
 import { downloadTextFile, exportRadarCsv, exportRadarMarkdown } from '../model/export';
-import type { RoomSnapshot } from '../model/types';
+import type { Participant, RoomSnapshot } from '../model/types';
 import { Button, Input, Tip } from './ui/primitives';
+import { UserAvatar } from './ui/UserAvatar';
 import { cn } from '../lib/cn';
 
 interface RadarBoardProps {
   doc: Y.Doc;
   snapshot: RoomSnapshot;
+  participants: Participant[];
   currentUserId: string;
+  currentUserName: string;
+  currentUserAvatarSeed?: string;
 }
 
 const CX = 220;
@@ -38,10 +47,19 @@ function polarPoint(index: number, total: number, value: number): [number, numbe
   return [CX + r * Math.cos(angle), CY + r * Math.sin(angle)];
 }
 
-export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
+export function RadarBoard({
+  doc,
+  snapshot,
+  participants,
+  currentUserId,
+  currentUserName,
+  currentUserAvatarSeed,
+}: RadarBoardProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [newAxisLabel, setNewAxisLabel] = useState('');
   const [newAxisDesc, setNewAxisDesc] = useState('');
+  const [expandedAxisId, setExpandedAxisId] = useState<string | null>(null);
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
 
   const isFacilitator =
     Boolean(snapshot.facilitatorId) && snapshot.facilitatorId === currentUserId;
@@ -49,6 +67,42 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
   const myScores = snapshot.radarScores[currentUserId] ?? {};
   const totalAxes = Math.max(stats.length, 3);
   const respondentCount = Object.keys(snapshot.radarScores).length;
+
+  const avatarSeedByUserId = new Map<string, string>();
+  for (const p of participants) {
+    if (p.avatarSeed) avatarSeedByUserId.set(p.id, p.avatarSeed);
+  }
+  if (currentUserAvatarSeed) {
+    avatarSeedByUserId.set(currentUserId, currentUserAvatarSeed);
+  }
+
+  const toggleExpandAxis = (axisId: string) => {
+    setExpandedAxisId((prev) => {
+      const next = prev === axisId ? null : axisId;
+      if (next) {
+        const existing = (snapshot.radarNotes[axisId] ?? []).find(
+          (n) => n.authorId === currentUserId,
+        );
+        setNoteDrafts((drafts) => ({
+          ...drafts,
+          [axisId]: drafts[axisId] !== undefined ? drafts[axisId] : (existing?.text ?? ''),
+        }));
+      }
+      return next;
+    });
+  };
+
+  const handleSaveNote = (axisId: string) => {
+    const text = (noteDrafts[axisId] ?? '').trim();
+    setRadarNote(doc, {
+      axisId,
+      authorId: currentUserId,
+      authorName: currentUserName,
+      authorAvatarSeed: currentUserAvatarSeed || currentUserName,
+      text,
+    });
+    toast.success(text ? 'Axis note saved' : 'Axis note cleared');
+  };
 
   const avgPoints = stats
     .map((s, i) => polarPoint(i, totalAxes, s.average).join(','))
@@ -172,15 +226,21 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
               const [lx, ly] = polarPoint(i, totalAxes, 5.95);
               const anchor =
                 Math.abs(lx - CX) < 12 ? 'middle' : lx > CX ? 'start' : 'end';
+              const axisNotesCount = snapshot.radarNotes[s.axis.id]?.length ?? 0;
+              const isSelected = expandedAxisId === s.axis.id;
               return (
-                <g key={s.axis.id}>
+                <g
+                  key={s.axis.id}
+                  onClick={() => toggleExpandAxis(s.axis.id)}
+                  className="cursor-pointer"
+                >
                   <line
                     x1={CX}
                     y1={CY}
                     x2={x2}
                     y2={y2}
-                    stroke="var(--border-hairline)"
-                    strokeWidth={1}
+                    stroke={isSelected ? 'var(--fg-primary)' : 'var(--border-hairline)'}
+                    strokeWidth={isSelected ? 1.5 : 1}
                   />
                   <text
                     x={lx}
@@ -188,11 +248,12 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
                     textAnchor={anchor}
                     dominantBaseline="middle"
                     fontSize="11.5"
-                    fontWeight="500"
-                    fill="var(--fg-secondary)"
+                    fontWeight={isSelected ? '700' : '500'}
+                    fill={isSelected ? 'var(--fg-primary)' : 'var(--fg-secondary)'}
                     fontFamily="Inter, -apple-system, sans-serif"
                   >
                     {s.axis.label}
+                    {axisNotesCount > 0 ? ` (${axisNotesCount})` : ''}
                   </text>
                 </g>
               );
@@ -263,10 +324,17 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
           <div className="space-y-2">
             {stats.map((s) => {
               const mine = myScores[s.axis.id] ?? 0;
+              const axisNotes = snapshot.radarNotes[s.axis.id] ?? [];
+              const myNote = axisNotes.find((n) => n.authorId === currentUserId);
+              const isExpanded = expandedAxisId === s.axis.id;
+              const draft = noteDrafts[s.axis.id] ?? myNote?.text ?? '';
               return (
                 <div
                   key={s.axis.id}
-                  className="shadow-card rounded-xl bg-[var(--bg-elevated)] p-3.5"
+                  className={cn(
+                    'shadow-card rounded-xl bg-[var(--bg-elevated)] p-3.5 transition-all',
+                    isExpanded && 'ring-1 ring-[var(--border-strong)]',
+                  )}
                 >
                   <div className="mb-2.5 flex items-start justify-between gap-2">
                     <div>
@@ -323,6 +391,116 @@ export function RadarBoard({ doc, snapshot, currentUserId }: RadarBoardProps) {
                       </button>
                     ))}
                   </div>
+
+                  {/* Per-axis notes toggle */}
+                  <div className="no-print mt-2.5 flex items-center justify-between border-t border-[var(--border-hairline)] pt-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpandAxis(s.axis.id)}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--fg-secondary)] transition hover:text-[var(--fg-primary)]"
+                    >
+                      <MessageSquare className="h-3 w-3" />
+                      {axisNotes.length > 0
+                        ? `${axisNotes.length} ${axisNotes.length === 1 ? 'note' : 'notes'}`
+                        : 'Add note'}
+                      {isExpanded ? (
+                        <ChevronUp className="h-3 w-3" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3" />
+                      )}
+                    </button>
+                    {myNote && !isExpanded && (
+                      <span className="max-w-[60%] truncate text-[11px] text-[var(--fg-muted)]">
+                        You: {myNote.text}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Expanded per-axis notes list & composer */}
+                  {isExpanded && (
+                    <div className="mt-2.5 space-y-2.5 rounded-xl bg-[var(--bg-subtle)] p-3">
+                      {axisNotes.length > 0 ? (
+                        <ul className="space-y-2">
+                          {axisNotes.map((note) => {
+                            const authorScore = snapshot.radarScores[note.authorId]?.[s.axis.id];
+                            return (
+                              <li
+                                key={note.authorId}
+                                className="rounded-lg bg-[var(--bg-elevated)] p-2.5 text-xs shadow-card"
+                              >
+                                <div className="mb-1 flex items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1.5 font-medium text-[var(--fg-primary)]">
+                                    <UserAvatar
+                                      name={note.authorName}
+                                      seed={
+                                        avatarSeedByUserId.get(note.authorId) ??
+                                        note.authorAvatarSeed
+                                      }
+                                      size={18}
+                                    />
+                                    {note.authorName}
+                                  </span>
+                                  {authorScore !== undefined && (
+                                    <span className="rounded-md bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--fg-secondary)]">
+                                      {authorScore}/5
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="whitespace-pre-wrap break-words leading-relaxed text-[var(--fg-secondary)]">
+                                  {note.text}
+                                </p>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
+                        <p className="text-[11px] text-[var(--fg-muted)]">
+                          No notes yet — share brief context on why you gave your score.
+                        </p>
+                      )}
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleSaveNote(s.axis.id);
+                        }}
+                        className="no-print flex items-center gap-1.5"
+                      >
+                        <Input
+                          type="text"
+                          value={draft}
+                          maxLength={MAX_ACTION_LENGTH}
+                          onChange={(e) =>
+                            setNoteDrafts((prev) => ({ ...prev, [s.axis.id]: e.target.value }))
+                          }
+                          placeholder={`Why did you rate ${s.axis.label}${mine ? ` ${mine}/5` : ''}?`}
+                          className="h-8 min-w-0 flex-1 text-xs"
+                        />
+                        <Button type="submit" variant="primary" size="xs">
+                          Save
+                        </Button>
+                        {myNote && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => {
+                              setNoteDrafts((prev) => ({ ...prev, [s.axis.id]: '' }));
+                              setRadarNote(doc, {
+                                axisId: s.axis.id,
+                                authorId: currentUserId,
+                                authorName: currentUserName,
+                                text: '',
+                              });
+                              toast('Axis note cleared');
+                            }}
+                          >
+                            Clear
+                          </Button>
+                        )}
+                      </form>
+                    </div>
+                  )}
                 </div>
               );
             })}
