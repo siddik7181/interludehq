@@ -76,6 +76,43 @@ npm test         # Run unit tests (crypto, Yjs store, exporters)
    npx wrangler pages deploy apps/web/dist --project-name interludehq
    ```
 
+## Capacity, Limits & Scaling (Cloudflare)
+
+### Hard Concurrency & Safety Limits
+
+- **Concurrent rooms:** **Unlimited** on Cloudflare (each room runs in its own isolated `RetroRoom` Durable Object; there is no fixed cap on simultaneous DO instances).
+- **Concurrent users per room:** **100 users/room** (enforced by `MAX_PEERS_PER_ROOM = 100` in `apps/relay/src/index.ts`; Cloudflare itself supports up to **32,768 WebSockets** and ~1,000 req/s per Durable Object).
+- **Payload & text limits:** Relay rejects frames over `MAX_FRAME_BYTES = 256 KB`; client inputs and Yjs store mutators cap card text (2,000 chars), action items (500 chars), titles (120 chars), descriptions (200 chars), and tags/names (40 chars) so full-board sync frames stay well within 256 KB.
+- **Frontend (Cloudflare Pages):** **Unlimited** requests and bandwidth on the Free plan.
+
+### Cloudflare Free Tier ($0/month) Daily Quotas
+
+Quotas reset daily at `00:00 UTC`:
+
+| Resource | Free Tier Quota | How Interlude Uses It |
+|---|---|---|
+| **Workers requests** | 100,000 / day | Only 1 per user WebSocket connect/reconnect |
+| **Durable Object requests** *(first bottleneck)* | 100,000 / day | 1 per connect + **20 incoming WebSocket messages = 1 billable request** (**2,000,000 msgs/day**); auto-answered `ping` → `pong` keepalives and outgoing fan-out broadcasts are **free** |
+| **Durable Object duration** | 13,000 GB-s / day | WebSocket Hibernation **does not bill idle time**—only the ~1–5 ms of active JS per message (<10% used even at max daily messages) |
+
+### Real-World Capacity
+
+Including connects, live edits/votes, and Yjs `Awareness` presence heartbeats (1 every 15s per open tab):
+
+- **10-person, 45-min retro:** ~2,200 incoming messages → **~120 billable DO requests** → **~800 retros/day** (~8,000 user-sessions/day).
+- **100-person, 45-min retro (app max):** ~1,100 billable DO requests → **~90 max-size retros/day**.
+- **Simultaneous load:** **Hundreds of concurrent rooms (thousands of live users)** can run at the same moment until the 100k/day DO request quota is reached (Cloudflare returns Error 1027 until `00:00 UTC`).
+- **Idle-tab note:** Browser tabs left open idle still send Yjs presence heartbeats (~12 billable DO requests per user-hour).
+- **Upgrading ($5/mo Workers Paid):** Removes daily caps; includes 1M DO requests/month (~8,300 10-person retros/mo) plus **$0.15 per additional million DO requests**.
+
+### Why `new_sqlite_classes` in `apps/relay/wrangler.jsonc`?
+
+Cloudflare Durable Objects come in two storage-backend types:
+- `new_classes` (legacy KV-backed) — **Workers Paid plan only ($5/mo)**.
+- `new_sqlite_classes` (SQLite-backed) — **Available on the Free plan ($0/mo)** and Cloudflare's default for all new Durable Objects.
+
+`RetroRoom` never calls `this.ctx.storage` — **0 rows and 0 bytes** are ever written to SQLite. Declaring `new_sqlite_classes` is strictly a Cloudflare Free Tier deployment requirement so the WebSocket relay runs at $0/month.
+
 ## License
 
 MIT — see [`LICENSE`](LICENSE).
