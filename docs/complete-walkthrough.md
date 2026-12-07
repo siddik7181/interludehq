@@ -1,7 +1,7 @@
 # Interlude — Complete Technical & Product Walkthrough
 
 > **Live App:** [https://interludehq.pages.dev/](https://interludehq.pages.dev/)  
-> **Relay Endpoint:** `wss://interlude-relay.absiddik718.workers.dev`
+> **Relay Endpoint:** `wss://interlude-relay.<your-subdomain>.workers.dev`
 
 This document is a complete, end-to-end guide to **Interlude** — structured so you can walk anyone (an engineer, architect, or teammate) step by step through **what Interlude does, how every layer works under the hood, how it works both with a Cloudflare Worker and with literally zero server (pure P2P), why each design decision was made, and how it runs globally at $0/month**.
 
@@ -310,7 +310,7 @@ Y.Doc (in-memory CRDT inside every browser)
 
 ### Dual Transport Mode (`resolveWsUrl`)
 
-1. **Production Mode (Cloudflare Relay)** — When `VITE_RELAY_URL` is set (`wss://interlude-relay.absiddik718.workers.dev`), connects via `wss://<relay>/ws/<roomId>` over standard port `443` (works behind strict corporate proxies/VPNs/CGNAT).
+1. **Production Mode (Cloudflare Relay)** — When `VITE_RELAY_URL` is set (`wss://interlude-relay.<your-subdomain>.workers.dev`), connects via `wss://<relay>/ws/<roomId>` over standard port `443` (works behind strict corporate proxies/VPNs/CGNAT).
 2. **Zero-Server P2P Fallback** — When `VITE_RELAY_URL` is unset (pure static hosting with no backend), connects directly browser-to-browser via **WebRTC DataChannels** (`trystero` using public Nostr WSS relays for SDP/ICE handshake) plus browser-native **`BroadcastChannel`** for instant multi-tab sync.
 
 ---
