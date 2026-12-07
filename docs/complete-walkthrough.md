@@ -187,9 +187,43 @@ Every binary packet sent across the network is encrypted via `encryptFrame(key, 
 
 ### Why `roomId` & `key` Are Unguessable, Safe & Won't Conflict With Others
 
-1. **OS Hardware Randomness (`crypto.getRandomValues()` vs. `Math.random()`)**:
-   - `Math.random()` uses a predictable pseudo-random formula whose state can sometimes be guessed after observing outputs.
-   - `crypto.getRandomValues()` pulls directly from the OS **Cryptographically Secure Random Number Generator (CSPRNG)** (hardware entropy, timing jitter, etc.) — past IDs reveal **zero** information about future ones.
+1. **OS Hardware Entropy & CSPRNG (`crypto.getRandomValues()` vs. `Math.random()`)**:
+
+   Computers are **deterministic machines** — if you run a normal math formula with the same starting number (seed), you always get the exact same output. That's why JavaScript has **two completely different** ways to make random numbers:
+
+   | Property | `Math.random()` (PRNG — Unsafe for Secrets) | `crypto.getRandomValues()` (OS CSPRNG — Safe) |
+   | --- | --- | --- |
+   | **How it works** | Fast math formula in JS engine (e.g., XorShift128+) | Pulls real physical randomness from your OS kernel |
+   | **Speed / Purpose** | Very fast — good for games, animations, shuffling UI | Cryptographically secure — built for keys, tokens, passwords |
+   | **Predictable?** | **Yes** — observing a handful of outputs can expose its internal math state so an attacker can predict past/future values | **No** — mathematically impossible to predict future bytes or work backward from past outputs |
+
+   **How OS Hardware Entropy + CSPRNG actually works step by step:**
+
+   ```text
+   1. REAL PHYSICAL NOISE ("Hardware Entropy")
+      • CPU thermal / quantum silicon noise (Intel/AMD RDRAND/RDSEED, Apple Silicon TRNG)
+      • Nanosecond hardware timing jitter (interrupts, SSD I/O, network packets, keystrokes)
+             │
+             ▼  continuously mixed into
+   2. OS KERNEL ENTROPY POOL
+      • macOS/iOS: SecRandomCopyBytes   • Linux: getrandom() / /dev/urandom
+      • Windows: BCryptGenRandom
+             │
+             ▼  fed into a cryptographic blender
+   3. CSPRNG (Cryptographically Secure Pseudo-Random Number Generator)
+      • Runs a hardened cryptographic cipher (like ChaCha20 or AES-CTR-DRBG)
+        seeded by the physical entropy pool and continuously re-seeded.
+      • Guarantees every bit is indistinguishable from a fair 50/50 coin flip
+        and resists both forward prediction and backward reconstruction.
+             │
+             ▼  exposed to the browser via Web Crypto API
+   4. BROWSER: crypto.getRandomValues(new Uint8Array(N))
+      • Generates Interlude's roomId (9 bytes = 72 bits) & AES key (32 bytes = 256 bits)
+   ```
+
+   **Plain-English analogy:**
+   - **Entropy** = rolling real dice made of physical silicon noise (atomic heat & hardware timing jitter that nobody in the universe can replicate).
+   - **CSPRNG** = a one-way cryptographic blender that turns that physical noise into an unlimited stream of perfectly uniform, unguessable random bytes. Even if an attacker saw 1,000,000 Room IDs you generated earlier, they have **0% advantage** guessing the next one.
 
 2. **Why `roomId` (72 bits) Cannot Be Guessed & Won't Collide**:
    - `9 bytes = 72 bits` → **$2^{72} \approx 4.7\text{ sextillion}$** (`4,722,366,482,869,645,213,696`) possible Room IDs.
@@ -309,6 +343,65 @@ flowchart TB
     Worker -->|"idFromName('room_beta')"| DO2
     Worker -->|"Origin mismatch"| Reject
 ```
+
+### Beginner's Guide: Where WebSockets Come From, Workers vs. Durable Objects & Two-Layer Hibernation
+
+If you've never built with WebSockets or Cloudflare Workers before, here is how every piece fits together from first principles:
+
+#### 1. Where Do WebSockets Come From?
+- **Normal HTTP** is like **sending letters**: Browser asks → Server replies → connection hangs up immediately.
+- **WebSocket (`wss://`)** upgrades that letter into an **open phone call** so both sides can push messages instantly at any millisecond.
+- **Browser end**: Built natively into Chrome, Safari, and Firefox via `new WebSocket(wsUrl)` (`apps/web/src/sync/provider.ts`) — **no Socket.io library needed**.
+- **Cloudflare end**: Browser sends an HTTPS request with header `Upgrade: websocket`; `RetroRoom` creates a linked pair with `new WebSocketPair()` (`[client, server]` — like two wired walkie-talkies), returns `client` to the browser with `HTTP 101 Switching Protocols`, and keeps `server` attached to the room via `this.ctx.acceptWebSocket(server)`.
+
+#### 2. Cloudflare Worker (Receptionist) vs. Durable Object (Shared Conference Room)
+- **Cloudflare Worker (`default export fetch`) = Stateless Global Receptionist / Bouncer**:
+  - Runs at whichever of Cloudflare's **300+ global edge offices** is closest to each user.
+  - **Why a Worker alone isn't enough**: Workers are stateless and cloned worldwide — Alice hits the London Worker while Bob hits the Dhaka Worker, so neither Worker knows about the other's socket.
+  - Therefore our Worker only validates `Origin`, `roomId`, and `Upgrade: websocket`, then forwards the call to the right **Durable Object**.
+- **Durable Object (`export class RetroRoom extends DurableObject`) = ONE Globally Unique Conference Room**:
+  - `RetroRoom` **is** the Durable Object class.
+  - Calling `env.ROOMS.idFromName(roomId)` maps a room name to **one single `RetroRoom` instance in the entire world**. Whether Alice connects from London and Bob from Dhaka, both land inside the **exact same `RetroRoom("abc123")`**, while Carol & Dave in `"xyz999"` get a completely separate `RetroRoom("xyz999")`.
+
+#### 3. How Sockets Live in Memory Without Costing Money (Two-Layer WebSocket Hibernation)
+
+A common question is: *"Does `RetroRoom` hold sockets in RAM — and if it hibernates (sleeps), how does it still remember who is connected?"*
+
+Cloudflare splits this into **two separate layers**:
+
+```text
+┌──────────────────────────────────────────────────────────┐
+│  LAYER 1: Your JS Durable Object (RetroRoom in V8 RAM)   │
+│  • Holds your JS code (constructor, webSocketMessage)    │
+│  • EVICTED from V8 RAM when idle (hibernates = 0 CPU/$0) │
+│  • Any normal JS field like `this.peers = []` gets WIPED │
+└─────────────────────────▲────────────────────────────────┘
+                          │  this.ctx.getWebSockets()
+                          │  ("Give me live handles to all room sockets")
+┌─────────────────────────┴────────────────────────────────┐
+│  LAYER 2: Cloudflare's Native Runtime (C++ Edge Layer)   │
+│  • Holds the REAL open TCP/WebSocket connections in its  │
+│    own lightweight runtime memory (NOT on disk/DB)       │
+│  • Stays awake holding Alice & Bob's lines open          │
+│  • Auto-replies 'ping' → 'pong' without waking Layer 1   │
+│  • Wakes Layer 1 for ~1ms only when real bytes arrive    │
+└──────────────────────────────────────────────────────────┘
+         ▲                                    ▲
+     Alice's WSS                           Bob's WSS
+```
+
+1. **On connect**: `RetroRoom` calls `this.ctx.acceptWebSocket(server)`, handing ownership of the open socket **down to Layer 2 (Cloudflare's native C++ runtime)**.
+2. **During silence**: Cloudflare **evicts Layer 1 (`RetroRoom` JS instance) from V8 memory** (0 CPU billed!), while **Layer 2 keeps Alice's and Bob's connections alive in runtime memory** (zero database/disk storage).
+3. **When Alice adds a card**: Encrypted bytes arrive at Layer 2 → Cloudflare reconstructs a fresh `new RetroRoom(ctx, env)` in `<1ms` → calls `webSocketMessage(aliceWs, bytes)` → `this.ctx.getWebSockets()` returns `[aliceWs, bobWs]` from Layer 2 → the 4-line loop sends the raw encrypted bytes to every peer except `aliceWs` → Layer 1 goes right back to sleep.
+4. **When everyone leaves**: 0 sockets remain in Layer 2 and nothing exists anywhere.
+
+> **Why `RetroRoom` has zero instance fields** (no `this.peers = new Set()`): any JS property on `this` disappears when Layer 1 hibernates. Calling `this.ctx.getWebSockets()` delegates connection tracking cleanly to Layer 2 so the room survives unlimited sleep/wake cycles for free.
+
+| Piece | Everyday Analogy | Role in Interlude |
+| --- | --- | --- |
+| **WebSocket (`wss://`)** | Open 2-way phone call | Keeps a live pipe open between each browser and Cloudflare |
+| **Cloudflare Worker** | Global receptionist / bouncer | Runs at nearest edge city, checks `Origin` & `roomId`, routes to the room |
+| **Durable Object (`RetroRoom`)** | One shared conference room | Receives encrypted bytes, fans out via `this.ctx.getWebSockets()`, sleeps when idle |
 
 ### How Cloudflare Handles Concurrency & Cost Cleanly
 
